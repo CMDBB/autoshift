@@ -70,8 +70,21 @@ def _load_rules(run_doc) -> tuple[tuple[str, str, str, float], ...]:
 	weight) tuples for the DataPackage. Only implemented rules can be used: Built-in
 	rules whose key is registered in code, or Custom Code rules a developer has
 	validated. Sorted by rule name so two rulesets with the same rules hash identically.
+
+	A run that has left Draft reads its frozen snapshot instead — the rules it *was*
+	solved with, whatever its named ruleset has become since — and so does a Draft that
+	has nothing else, a duplicate of a headless run. Not re-validated: they were usable
+	when it solved, and reading a solved run back must not depend on the rule documents
+	surviving.
 	"""
+	snapshot = run_doc.get("ruleset_snapshot")
 	ruleset = run_doc.ruleset
+	if snapshot and (run_doc.get("status") not in (None, "", "Draft") or not ruleset):
+		from autoshift.autoshift.doctype.optimization_ruleset_snapshot import (
+			optimization_ruleset_snapshot as snapshots,
+		)
+
+		return snapshots.specs_of(snapshot)
 	if not ruleset:
 		frappe.throw(frappe._("This Optimizer Run has no Optimization Ruleset set."))
 
@@ -216,6 +229,16 @@ def ruleset_binding_rule_gap(ruleset: str) -> dict:
 		pluck="rule",
 	)
 	return binding_rule_gap(builtin_keys_of(names))
+
+
+def snapshot_binding_rule_gap(snapshot: str) -> dict:
+	""":func:`binding_rule_gap` for the rules frozen in an Optimization Ruleset Snapshot."""
+	keys = frappe.get_all(
+		"Optimization Ruleset Snapshot Rule",
+		filters={"parent": snapshot, "parenttype": "Optimization Ruleset Snapshot"},
+		pluck="builtin_key",
+	)
+	return binding_rule_gap({key for key in keys if key})
 
 
 def _warn_uncovered_horizon(company: str, holiday_lists: list[str], all_days: list[datetime.date]) -> None:

@@ -183,7 +183,10 @@ Also:
 - Bound employees' unrecorded rota days come from `rota.materialize.settled_rows`, never from
   records created first. **A solve never writes anything.**
 - The ruleset resolves into `(rule_name, builtin_key, custom_code, weight)` tuples — throws on
-  unimplemented or unvalidated rules, sorted by name for hash stability.
+  unimplemented or unvalidated rules, sorted by name for hash stability. **A run past Draft
+  reads its `ruleset_snapshot` instead** (unvalidated: it was usable when it solved), as does a
+  Draft with no `ruleset` (a duplicate of a headless run). `solver.run_solve` freezes
+  `data.rules` into that snapshot whenever it saves a non-Draft outcome.
 - Preferences are normalized via temperature-scaled softmax (no weight deviates >50% from
   uniform).
 - Binding pairs → `binding_pairs`; leave-vs-books collisions → `binding_conflicts`; unplaceable

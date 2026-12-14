@@ -22,3 +22,4 @@ autoshift.patches.add_role_value_rule
 autoshift.patches.add_collateral_capacity_rule
 autoshift.patches.backdate_rota_anchors
 autoshift.patches.fill_single_role_assignments
+autoshift.patches.snapshot_run_rulesets

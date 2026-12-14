@@ -1491,6 +1491,34 @@ back as *no* findings rather than being partially guessed at — a wrong verdict
 an absent one, which is the same bargain the objective breakdown's version 1 fallback makes.
 
 
+## A solved run owns its rules; the named ruleset is only a label (2026-12-14)
+
+A run used to link its Optimization Ruleset by name and nothing else, and `_load_rules` read
+that ruleset live. Editing a ruleset therefore rewrote, silently, what every run ever solved
+with it claimed to have solved with — visible the moment a run's cached `DataPackage` was
+evicted and reloaded for the schedule view or diagnostics.
+
+Now a run's rules are frozen, when its outcome is saved, into an **Optimization Ruleset
+Snapshot** named by the hash of its specs. Decisions:
+
+- **Content-addressed, shared.** Identical selections — every scan window, every re-run —
+  store one document. The `DataPackage.input_hash` already covered the rules but mixed them
+  with everything else; a rules-only hash is what lets a run ask "which ruleset is mine?".
+- **The hash covers the rule code**, not only membership and weights, so editing a Custom
+  Code rule detaches its runs too. Built-in code is versioned by git, not hashed.
+- **Frozen from `data.rules`, not from the ruleset**, and only once the run leaves Draft: a
+  background solve can outlive a ruleset edit, and a timed-out attempt is still a Draft
+  following its ruleset.
+- **`ruleset` on a solved run is derived, not historical**: any named ruleset with the same
+  hash, the origin first. So a Studio preview run picks up the name its rules are later
+  "Saved As" under, and a run whose rules no ruleset holds any more is **headless** — it
+  knows, because the hash no longer matches anything. The historical answer lives in
+  `origin_ruleset`, plain text so the ruleset can be deleted.
+- **Runs solved before snapshots** get one only where it can be proven: their cached
+  `DataPackage` still hashing to the run's own `hash` (`patches/snapshot_run_rulesets`).
+  The rest keep reading their named ruleset live; recording today's ruleset would be a guess.
+
+
 ## Smaller decisions worth not re-litigating
 
 - **`x` is sparse over the `(employee, role)` pairs each employee actually holds.** Role

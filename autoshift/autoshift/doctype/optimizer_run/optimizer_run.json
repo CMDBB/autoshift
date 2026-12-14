@@ -9,6 +9,8 @@
   "mode",
   "date",
   "ruleset",
+  "ruleset_snapshot",
+  "origin_ruleset",
   "status",
   "column_break_1",
   "objective_value",
@@ -45,12 +47,32 @@
   },
   {
    "default": "Standard Ruleset",
-   "description": "The Optimization Ruleset whose rules constrain this run.",
+   "description": "While Draft, the Optimization Ruleset this run will solve with. Once solved, the named ruleset that still holds exactly the rules of its Ruleset Snapshot; empty when none does (the run is headless).",
    "fieldname": "ruleset",
    "fieldtype": "Link",
    "label": "Optimization Ruleset",
    "options": "Optimization Ruleset",
-   "reqd": 1
+   "mandatory_depends_on": "eval:doc.status=='Draft' && !doc.ruleset_snapshot",
+   "read_only_depends_on": "eval:doc.status!='Draft'"
+  },
+  {
+   "description": "The exact rules this run was solved with, frozen when its result was saved. Shared by every run solved with the same rules.",
+   "fieldname": "ruleset_snapshot",
+   "fieldtype": "Link",
+   "label": "Ruleset Snapshot",
+   "options": "Optimization Ruleset Snapshot",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "description": "The ruleset this run was solved from. Plain text: the ruleset may since have changed or been deleted.",
+   "fieldname": "origin_ruleset",
+   "fieldtype": "Data",
+   "label": "Solved With",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:doc.ruleset_snapshot"
   },
   {
    "default": "Draft",
@@ -156,7 +178,7 @@
   }
  ],
  "links": [],
- "modified": "2026-07-06 00:00:00.000000",
+ "modified": "2026-12-14 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Autoshift",
  "name": "Optimizer Run",

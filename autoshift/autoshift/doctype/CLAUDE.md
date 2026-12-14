@@ -14,9 +14,21 @@ practice-specific value becomes a *field* on an existing config doctype; the val
 ## The run
 
 **Optimizer Run** — the transactional doc. `Draft → Solving → Solved/Failed → Approved →
-Committed`. Immutable once solved; re-running is `duplicate()` into a new Draft. Points at an
-**Optimization Ruleset** (`ruleset`, required, default `"Standard Ruleset"`). `type` is
+Committed`. Immutable once solved; re-running is `duplicate()` into a new Draft. A Draft points
+at an **Optimization Ruleset** (`ruleset`, default `"Standard Ruleset"`) and follows it live.
+Once solved, its rules are its **Optimization Ruleset Snapshot** (`ruleset_snapshot`), and
+`ruleset` becomes *derived*: whichever named ruleset's `ruleset_hash` equals the snapshot
+(`origin_ruleset`, the one it was solved from, first), or **empty — headless** — when none does.
+`duplicate()` of a headless run copies the snapshot rather than a ruleset. `type` is
 `Manual` / `Copy` / `Automatic`; Automatic (Studio previews) is hidden from the list by default.
+
+**Optimization Ruleset Snapshot** (+ child **… Snapshot Rule**) — the exact rules a run solved
+with, `(rule, builtin_key, implementation_code, weight)` rows, **named by
+`types.rules_hash`** of them, so identical selections share one document. Immutable; created
+only by code (`ensure`). Rule names are plain Data, not links: a snapshot outlives its rules.
+The controller module also owns the derivation: `matching_ruleset`, `relink_runs`, and
+`refresh_ruleset_hashes` — the catch-all called by everything that changes a ruleset's hash
+without saving it (a rule's code edited, the built-in sync on every migrate).
 
 **Optimizer Run Slot** — child; one row per assigned shift (the `x` variables that came back 1),
 with `collateral` set on rows that are a duty worked on top of one. Counting rows therefore
@@ -84,7 +96,10 @@ drafted in (save warns) but `data_loader._load_rules` throws at solve time. A ru
 Objective/Mixed rule warns but solves (constant-0 objective = feasibility check). `validate()`
 runs `BuiltinRule.check_ruleset` over the row set's built-in keys (Custom Code rows skipped, as
 in `apply_rules`), so a missing `requires` or two rules sharing a choice `group` is a save-time
-throw, not only a solve-time one.
+throw, not only a solve-time one. `ruleset_hash` (hidden) is the `types.rules_hash` of its rows
+resolved as `_load_rules` would (code included), recomputed on save and by
+`refresh_ruleset_hashes`; saving or deleting relinks solved runs. A solved run that only
+*shows* a ruleset no longer blocks deleting it — it goes headless; a Draft still does.
 
 **Scheduling Rule Topic** — an optional heading a rule files itself under, so Studio's toggle
 panel renders as collapsible sections. Built-ins declare theirs in `rules.py` (`TOPIC_*`,

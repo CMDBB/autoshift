@@ -79,6 +79,8 @@ class OptimizerRun(Document):
 			self.status = "Draft"
 		if not self.type:
 			self.type = "Manual"
+		if self.status == "Draft" and not self.ruleset and not self.ruleset_snapshot:  # ty:ignore[unresolved-attribute]
+			frappe.throw(frappe._("Choose the Optimization Ruleset this run should solve with."))
 
 	def cache_datapackage(self):
 		"""Load this run's `DataPackage`, cached in Redis under its own document name.
@@ -133,7 +135,9 @@ class OptimizerRun(Document):
 
 		Cheap config query — no DataPackage, so it is safe to call before solving.
 		"""
-		return data_loader.ruleset_binding_rule_gap(self.ruleset)  # ty:ignore[unresolved-attribute]
+		if self.ruleset:  # ty:ignore[unresolved-attribute]
+			return data_loader.ruleset_binding_rule_gap(self.ruleset)  # ty:ignore[unresolved-attribute]
+		return data_loader.snapshot_binding_rule_gap(self.ruleset_snapshot)  # ty:ignore[unresolved-attribute]
 
 	def planning_window(self):
 		"""(first day, last day) of this run's horizon.
@@ -219,11 +223,20 @@ class OptimizerRun(Document):
 		new_run = frappe.new_doc("Optimizer Run")
 		new_run.set("mode", self.mode)  # ty:ignore[unresolved-attribute]
 		new_run.set("date", self.date)  # ty:ignore[unresolved-attribute]
+		# An attached run's ruleset still holds its exact rules, so the copy follows it like
+		# any Draft. A headless one's rules exist only in its snapshot: re-run those.
 		new_run.set("ruleset", self.ruleset)  # ty:ignore[unresolved-attribute]
+		if not self.ruleset:  # ty:ignore[unresolved-attribute]
+			new_run.set("ruleset_snapshot", self.ruleset_snapshot)  # ty:ignore[unresolved-attribute]
+			new_run.set("origin_ruleset", self.origin_ruleset)  # ty:ignore[unresolved-attribute]
 		new_run.set("type", "Copy")
 		for row in self.get("leaves_speculations") or []:
 			new_run.append("leaves_speculations", {"leave_application": row.leave_application})
 		new_run.insert()
+		if not self.ruleset:  # ty:ignore[unresolved-attribute]
+			# insert() fills an empty field with its default, the Standard Ruleset, which
+			# would quietly replace the snapshot this copy exists to re-run
+			new_run.db_set("ruleset", None, update_modified=False)
 		return new_run.name
 
 	@frappe.whitelist()

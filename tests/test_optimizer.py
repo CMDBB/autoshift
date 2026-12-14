@@ -864,6 +864,22 @@ def test_custom_code_without_apply_raises():
 		build(pkg(rules=(("Broken Rule", "", "x = 1\n", 1.0),)))
 
 
+def test_rules_hash_is_order_free_and_weight_normalised():
+	a = [("R1", "k1", "", 1), ("R2", "", "def apply(ctx): pass", 2.5)]
+	assert types_module.rules_hash(a) == types_module.rules_hash(list(reversed(a)))
+	assert types_module.rules_hash(a) == types_module.rules_hash([("R1", "k1", "", 1.0), a[1]])
+	assert types_module.rules_hash(a) == types_module.rules_hash([("R1", "k1", None, None), a[1]])
+
+
+def test_rules_hash_sees_weight_code_and_membership():
+	base = [("R1", "k1", "", 1.0), ("R2", "", "def apply(ctx): pass", 1.0)]
+	h = types_module.rules_hash(base)
+	assert h != types_module.rules_hash([("R1", "k1", "", 2.0), base[1]])
+	assert h != types_module.rules_hash([base[0], ("R2", "", "def apply(ctx): return", 1.0)])
+	assert h != types_module.rules_hash(base[:1])
+	assert h != types_module.rules_hash([("R1b", "k1", "", 1.0), base[1]])
+
+
 def test_rules_selection_changes_input_hash():
 	assert pkg().input_hash() != pkg(rules=ALL_BUT_LEAVE).input_hash()
 	assert pkg(rules=ALL_BUT_LEAVE).input_hash() == pkg(rules=ALL_BUT_LEAVE).input_hash()

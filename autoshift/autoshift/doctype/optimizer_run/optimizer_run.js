@@ -94,9 +94,35 @@ function confirm_and_solve(frm) {
 	});
 }
 
+// A solved run's rules are its snapshot; `ruleset` only says which named ruleset holds
+// exactly those rules today. Say so when that is not simply the one it was solved from.
+function describe_ruleset(frm) {
+	const { ruleset, ruleset_snapshot: snapshot, origin_ruleset: origin, status } = frm.doc;
+	if (status === "Draft" || !snapshot) return;
+	const esc = frappe.utils.escape_html;
+	if (!ruleset) {
+		frm.dashboard.set_headline_alert(
+			__(
+				"Headless: no Optimization Ruleset holds the rules this run was solved with any more{0}. They are kept in its Ruleset Snapshot; Duplicate re-runs them.",
+				[origin ? __(" ({0} has changed or been deleted since)", [esc(origin)]) : ""]
+			),
+			"orange"
+		);
+	} else if (origin && ruleset !== origin) {
+		frm.dashboard.set_headline_alert(
+			__(
+				"Solved from {0}, which no longer holds these rules; {1} holds exactly the same ones.",
+				[esc(origin), esc(ruleset)]
+			),
+			"blue"
+		);
+	}
+}
+
 frappe.ui.form.on("Optimizer Run", {
 	refresh(frm) {
 		render_schedule_view(frm);
+		describe_ruleset(frm);
 
 		if (frm.doc.status === "Failed") {
 			frm.disable_save();

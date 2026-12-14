@@ -21,6 +21,19 @@ class OptimizationRule(Document):
 			self._validate_custom_code()
 		self.implemented = 1 if self.is_implemented() else 0
 
+	def on_update(self):
+		"""A ruleset's hash covers its rules' code: editing that here changes the hash of every
+		ruleset holding the rule, without either ruleset being saved."""
+		if any(
+			self.has_value_changed(field)
+			for field in ("implementation_type", "builtin_key", "implementation_code")
+		):
+			from autoshift.autoshift.doctype.optimization_ruleset_snapshot import (
+				optimization_ruleset_snapshot as snapshots,
+			)
+
+			snapshots.refresh_ruleset_hashes(snapshots.rulesets_using(self.name))
+
 	def validate_higher_perm_levels(self):
 		# The framework resets permlevel>0 fields *silently*, and it does so before
 		# validate() runs (see Document.save/insert) — so this override is the only

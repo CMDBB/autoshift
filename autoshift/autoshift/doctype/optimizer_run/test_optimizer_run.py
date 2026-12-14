@@ -12,6 +12,7 @@ from autoshift.autoshift.doctype.optimizer_run.optimizer_run import (
 	OptimizerRun,
 	datapackage_cache_key,
 )
+from autoshift.optimizer import data_loader
 from autoshift.optimizer.types import DataPackage, planning_days
 
 # On IntegrationTestCase, the doctype test records and all
@@ -246,3 +247,52 @@ class IntegrationTestOptimizerRun(IntegrationTestCase):
 				break
 		else:
 			self.fail(f"Unbounded planning_days is bounded by {bounded_max}")
+
+	def test_ruleset_snapshot_follows_named_rulesets(self):
+		"""A solved run keeps the rules it solved with, and shows whichever named ruleset
+		holds exactly those — its origin first, another identical one once the origin
+		changes, none (headless) once none does."""
+		from autoshift.autoshift.doctype.optimization_ruleset_snapshot import (
+			optimization_ruleset_snapshot as snapshots,
+		)
+
+		standard = frappe.get_doc("Optimization Ruleset", "Standard Ruleset")
+		# weighted unlike the Standard Ruleset, which would otherwise match the run too
+		rows = [{"rule": row.rule, "weight": (row.weight or 1.0) + 0.5} for row in standard.rules]
+
+		def ruleset(name):
+			frappe.delete_doc("Optimization Ruleset", name, force=True, ignore_missing=True)
+			doc = frappe.get_doc({"doctype": "Optimization Ruleset", "ruleset_name": name, "rules": rows})
+			return doc.insert(ignore_permissions=True)
+
+		origin = ruleset("_Test Snapshot Origin")
+		specs = snapshots.ruleset_specs(origin.rules)
+		self.test_record.db_set("ruleset", origin.name)
+		self.cache.set_value(datapackage_cache_key(self.test_record.name), pkg(rules=specs).dumps())  # ty:ignore[unresolved-attribute]
+		self.test_record.flags.ignore_links = True
+		self.test_record.solve()
+		self.test_record.reload()
+
+		self.assertEqual(self.test_record.status, "Solved")
+		self.assertEqual(self.test_record.ruleset_snapshot, origin.ruleset_hash)
+		self.assertEqual(self.test_record.origin_ruleset, origin.name)
+		self.assertEqual(self.test_record.ruleset, origin.name)
+		self.assertEqual(snapshots.specs_of(self.test_record.ruleset_snapshot), specs)
+
+		twin = ruleset("_Test Snapshot Twin")
+		origin.rules[0].weight = (origin.rules[0].weight or 1.0) + 1
+		origin.save(ignore_permissions=True)
+		self.assertEqual(frappe.db.get_value("Optimizer Run", self.test_record.name, "ruleset"), twin.name)
+
+		frappe.delete_doc("Optimization Ruleset", twin.name)
+		self.test_record.reload()
+		self.assertFalse(self.test_record.ruleset)
+		# what a solved run reads back is still what it solved with
+		self.assertEqual(data_loader._load_rules(self.test_record), specs)
+
+		copy = frappe.get_doc("Optimizer Run", self.test_record.duplicate())
+		self.assertEqual(copy.ruleset_snapshot, self.test_record.ruleset_snapshot)
+		self.assertEqual(data_loader._load_rules(copy), specs)
+
+		frappe.delete_doc("Optimizer Run", copy.name, force=True)
+		frappe.delete_doc("Optimization Ruleset", origin.name, force=True)

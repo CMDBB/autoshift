@@ -66,6 +66,26 @@ def _explain_failure(data: DataPackage) -> str:
 		return f"--- Diagnostics ---\nDiagnostics failed:\n{traceback.format_exc()}"
 
 
+def _freeze_rules(run, data: DataPackage) -> None:
+	"""Record on `run` the rules `data` actually carries, so a later edit to its named
+	ruleset can't rewrite what it was solved with.
+
+	From `data`, not from the ruleset: a background solve can outlive an edit to it, and
+	the snapshot must name what was solved. `ruleset` then shows whichever named ruleset
+	holds exactly these rules right now — possibly none, if it changed mid-solve.
+	"""
+	from autoshift.autoshift.doctype.optimization_ruleset_snapshot import (
+		optimization_ruleset_snapshot as snapshots,
+	)
+
+	snapshot = snapshots.ensure(data.rules)
+	if not snapshot:
+		return
+	run.set("ruleset_snapshot", snapshot)
+	run.set("origin_ruleset", run.get("ruleset") or run.get("origin_ruleset"))
+	run.set("ruleset", snapshots.matching_ruleset(snapshot, run.get("origin_ruleset")))
+
+
 def run_solve(
 	run_name: str, data: DataPackage, time_limit: int = 3600, ignore_links: bool = False
 ) -> bool | None:
@@ -229,4 +249,6 @@ def run_solve(
 		)
 		run.set("status", "Failed")
 	finally:
+		if run.status != "Draft":  # a timed-out attempt is still a Draft, following its ruleset
+			_freeze_rules(run, data)
 		run.save(ignore_permissions=True)

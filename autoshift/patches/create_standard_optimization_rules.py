@@ -124,11 +124,21 @@ def execute():
 			standard.save(ignore_permissions=True)
 
 	# Runs from before the ruleset field existed were solved with exactly the
-	# built-in rules; record that so they remain loadable.
+	# built-in rules; record that so they remain loadable. A run with a snapshot and no
+	# ruleset is headless on purpose, not one of those.
 	frappe.db.set_value(
 		"Optimizer Run",
-		{"ruleset": ("is", "not set")},
+		{"ruleset": ("is", "not set"), "ruleset_snapshot": ("is", "not set")},
 		"ruleset",
 		STANDARD_RULESET_NAME,
 		update_modified=False,
 	)
+
+	# The rule upserts above can change a ruleset's hash without saving the ruleset
+	# (a renamed built-in, a deleted leftover): re-derive every hash and which named
+	# ruleset each solved run shows. Idempotent, like the rest of this function.
+	from autoshift.autoshift.doctype.optimization_ruleset_snapshot import (
+		optimization_ruleset_snapshot as snapshots,
+	)
+
+	snapshots.refresh_ruleset_hashes()

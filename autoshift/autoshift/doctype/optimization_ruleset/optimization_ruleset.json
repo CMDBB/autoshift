@@ -9,6 +9,7 @@
   "ruleset_name",
   "description",
   "is_system",
+  "ruleset_hash",
   "section_break_rules",
   "rules"
  ],
@@ -36,6 +37,16 @@
    "read_only": 1
   },
   {
+   "description": "Hash of this ruleset's rules, weights and rule code (types.rules_hash). A solved Optimizer Run shows this ruleset as its own while the hash equals the run's Ruleset Snapshot.",
+   "fieldname": "ruleset_hash",
+   "fieldtype": "Data",
+   "label": "Rules Hash",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1,
+   "hidden": 1
+  },
+  {
    "fieldname": "section_break_rules",
    "fieldtype": "Section Break",
    "label": "Rules"
@@ -49,7 +60,7 @@
   }
  ],
  "links": [],
- "modified": "2026-07-27 11:06:44.950848",
+ "modified": "2026-12-14 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Autoshift",
  "name": "Optimization Ruleset",
