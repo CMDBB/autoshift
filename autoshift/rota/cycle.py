@@ -36,6 +36,7 @@ both use.
 from __future__ import annotations
 
 import datetime
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 #: `Shift Schedule.frequency` -> cycle length in weeks.
@@ -116,6 +117,31 @@ class Rota:
 	def is_rota(self) -> bool:
 		"""Longer than a week, i.e. the shape HRMS cannot run."""
 		return self.cycle_weeks > 1
+
+
+@dataclass(frozen=True)
+class Tenure:
+	"""When an employee is on the books at all: `Employee.date_of_joining` to
+	`Employee.relieving_date`, both inclusive, either end open when unset.
+
+	Outranks every pattern and every calendar: nobody is scheduled before they join or
+	after they leave, whatever their rota says. A rota is *also* ended at the relieving
+	date when a solve starts (`rota.presence.cut_off_leavers`), but nothing relies on
+	that write having happened — `materialize.settled_rows` and the optimizer's loader
+	clip through this on read, so a horizon hashes the same before and after the cleanup.
+	"""
+
+	joined: datetime.date | None = None
+	relieved: datetime.date | None = None
+
+	def covers(self, day: datetime.date) -> bool:
+		if self.joined is not None and day < self.joined:
+			return False
+		return not (self.relieved is not None and day > self.relieved)
+
+	def clip(self, days: Iterable[datetime.date]) -> list[datetime.date]:
+		"""The `days` this tenure covers, order kept."""
+		return [day for day in days if self.covers(day)]
 
 
 def first_covered_week(rota: Rota, window_start: datetime.date) -> datetime.date:

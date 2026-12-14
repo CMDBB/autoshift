@@ -290,6 +290,35 @@ def _runs_before(rota: Rota, day: datetime.date) -> bool:
 	return start < day
 
 
+def cut_off(rotas: Iterable[Rota], relieved: dict[str, datetime.date]) -> tuple[list[Termination], list[str]]:
+	"""End every pattern that outlives its employee, at their relieving date.
+
+	The same succession rule a hand edit follows, with the relieving date as the turning
+	point: a pattern already in force on or before it is *ended* there
+	(`custom_create_shifts_until`), and one that would only have started afterwards is
+	*deleted* — it never covers a day the person is employed, so a tombstone for it says
+	nothing. A pattern already ending on or before the relieving date is left alone; one
+	ending after it is pulled back.
+
+	Returns `(terminations, deletions)`, both sorted by assignment for a stable result.
+	"""
+	terminations: list[Termination] = []
+	deletions: list[str] = []
+	for rota in rotas:
+		last_day = relieved.get(rota.employee)
+		if last_day is None:
+			continue
+		if rota.until is not None and rota.until <= last_day:
+			continue
+		if _runs_before(rota, last_day + datetime.timedelta(days=1)):
+			terminations.append(Termination(assignment=rota.assignment, last_day=last_day))
+		else:
+			deletions.append(rota.assignment)
+	terminations.sort(key=lambda t: t.assignment)
+	deletions.sort()
+	return terminations, deletions
+
+
 def group_key(
 	employee: str,
 	shift_type: str,

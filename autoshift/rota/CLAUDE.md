@@ -51,13 +51,34 @@ calling HRMS's `create_shift_assignment`: the role has to be set before submit.
   `Rota.discipline` follows from it (falling back to `Shift Location.custom_discipline`).
   `settled_rows` passes its horizon so the window matches `data_loader`'s `employee_roles`.
 
-**A solve never creates records.** `data_loader.load` reads `materialize.settled_rows` — each
+**A solve never creates records.** (It may *end* a leaver's rota; see Employment below.) `data_loader.load` reads `materialize.settled_rows` — each
 day a bound employee's rota puts them on that no submitted record covers — straight into
 `forced`, as if it were on the books, so the package **and its `input_hash`** are the same
 whether or not those records exist. Churning submitted Shift Assignments (and their
 notifications) ahead of every preview is what this replaced. Records are written only by the
 wall chart's on-demand "Create them" (`materialize_between`, via
 `autoshift/public/js/rota.js`), and in future by `committer.py`.
+
+---
+
+## Employment (`cycle.Tenure` + `presence.py`)
+
+**Nobody is scheduled outside `Employee.date_of_joining` … `relieving_date`** (inclusive,
+either end open), whatever their rota or the books say. Two halves:
+
+- **On read** (what a solve relies on): `settled_rows` clips each rota's days through
+  `presence.tenures`, and `optimizer.data_loader` clips availability the same way, so a
+  horizon hashes the same before and after the cleanup below.
+- **Cleanup when a solve starts** (`Optimizer Run.solve`, once per `scanner.scan.sweep`):
+  `presence.cut_off_leavers` applies `edit.cut_off`. That ends every pattern still running
+  past the relieving date *at* it (`custom_create_shifts_until`), using the same
+  succession rule as a hand edit. A pattern that only starts after the relieving date is
+  deleted; if a link blocks the delete (a `Rota Day Note`, a draft row), it is ended at
+  the relieving date instead, which leaves it covering no days. The cleanup is idempotent,
+  and the joining end needs none.
+- **Submitted Shift Assignments outside employment are never cancelled here.** The loader
+  leaves them out, even for a bound employee, and lists them in `unresolved_assignments`
+  for HR to cancel.
 
 ---
 

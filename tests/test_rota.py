@@ -20,6 +20,7 @@ from autoshift.rota.cycle import (
 	FREQUENCY_WEEKS,
 	WEEKDAY_INDEX,
 	Rota,
+	Tenure,
 	anchor_cutoff,
 	backdated_anchor,
 	monday_of,
@@ -241,3 +242,30 @@ def test_an_end_date_never_changes_the_phase():
 
 	assert clipped == [day for day in full if day <= WEEK_5 + datetime.timedelta(days=6)]
 	assert len(clipped) == 2  # week 1 and week 5, the phase untouched
+
+
+# ── Tenure ───────────────────────────────────────────────────────────────────
+
+
+def test_tenure_is_inclusive_at_both_ends():
+	tenure = Tenure(joined=WEEK_1, relieved=WEEK_2)
+
+	assert tenure.covers(WEEK_1)
+	assert tenure.covers(WEEK_2)
+	assert not tenure.covers(WEEK_1 - datetime.timedelta(days=1))
+	assert not tenure.covers(WEEK_2 + datetime.timedelta(days=1))
+
+
+def test_tenure_with_open_ends_covers_everything_beyond_them():
+	assert Tenure().covers(WEEK_5)
+	assert Tenure(joined=WEEK_2).covers(WEEK_5)
+	assert Tenure(relieved=WEEK_2).covers(WEEK_1)
+
+
+def test_a_leaver_rota_is_clipped_at_the_relieving_date():
+	"""The rota runs on; the person does not. Clipping keeps the phase of what remains."""
+	days = occurrences(rota([TUE], cycle=2), WEEK_1, WEEK_5 + datetime.timedelta(days=6))
+	relieved = WEEK_3 + datetime.timedelta(days=1)  # the Tuesday of week 3, still worked
+
+	assert Tenure(relieved=relieved).clip(days) == [day for day in days if day <= relieved]
+	assert Tenure(relieved=relieved).clip(days)[-1] == relieved

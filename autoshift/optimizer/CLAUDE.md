@@ -168,6 +168,16 @@ only and never falls back to `Company.default_holiday_list`):
   calendar whose own `from_date`/`to_date` stops short of the horizon warns instead — those days
   come back worked, weekends included.
 
+**Employment bounds everything** (`rota.cycle.Tenure`, from `date_of_joining` /
+`relieving_date`):
+
+- an employee employed on no day of the horizon is dropped;
+- days outside employment leave `employee_days` *before* the union that defines
+  `working_days`;
+- `target_shifts` / `role_target_shifts` are prorated to the employed part of the horizon;
+- a submitted record outside employment does **not** outrank it. The record is left out
+  and reported in `unresolved_assignments`, never thrown on, even for a bound employee.
+
 Also:
 
 - Bound employees' unrecorded rota days come from `rota.materialize.settled_rows`, never from

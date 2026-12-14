@@ -42,7 +42,7 @@
    "fieldtype": "Float",
    "label": "Synergy Multiplier",
    "non_negative": 1,
-   "precision": "2"
+   "precision": "4"
   },
   {
    "default": "1",
@@ -52,7 +52,7 @@
   }
  ],
  "links": [],
- "modified": "2026-09-22 00:00:00.000000",
+ "modified": "2026-11-26 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Autoshift",
  "name": "Employee Role Synergy",

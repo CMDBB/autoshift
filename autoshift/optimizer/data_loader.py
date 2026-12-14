@@ -14,6 +14,7 @@ import numpy as np
 from frappe.utils import getdate as _getdate
 
 from ..rota import materialize
+from ..rota.cycle import Tenure
 from . import types
 from .rules import BUILTIN_RULES
 from .types import MODE_COLLATERAL, MODE_FLEXIBLE, DataPackage, resolve_assignment_role
@@ -255,8 +256,18 @@ def _warn_uncovered_horizon(company: str, holiday_lists: list[str], all_days: li
 	)
 
 
+def _tenure_label(tenure: Tenure) -> str:
+	"""`from <joining date> until <relieving date>`, for a message about a record outside it."""
+	parts = []
+	if tenure.joined is not None:
+		parts.append(frappe._("from {0}").format(frappe.utils.formatdate(tenure.joined)))
+	if tenure.relieved is not None:
+		parts.append(frappe._("until {0}").format(frappe.utils.formatdate(tenure.relieved)))
+	return " ".join(parts)
+
+
 def _availability(
-	employees: list[str], all_days: list[datetime.date]
+	employees: list[str], all_days: list[datetime.date], tenure: dict[str, Tenure] | None = None
 ) -> tuple[dict[str, list[datetime.date]], list[datetime.date]]:
 	"""Which days each employee may be scheduled on, and the horizon that follows.
 
@@ -292,6 +303,10 @@ def _availability(
 	worked, which is a legitimate thing for a calendar to say — so only the resolution is
 	guarded. The one case in between, a calendar whose own date range stops short of the
 	horizon, is neither: see :func:`_warn_uncovered_horizon`.
+
+	`tenure` takes away every day before an employee joins or after they leave. That
+	happens before the union, so a day only a leaver would have worked does not stay in
+	the horizon.
 	"""
 	from autoshift.rota.holidays import calendars
 
@@ -319,8 +334,14 @@ def _availability(
 	for company, names in resolved.lists.items():
 		_warn_uncovered_horizon(company, names, all_days)
 
+	tenure = tenure or {}
 	available: dict[str, list[datetime.date]] = {
-		name: [day for day in all_days if day not in resolved.blocked.get(name, ())] for name in employees
+		name: [
+			day
+			for day in all_days
+			if day not in resolved.blocked.get(name, ()) and (name not in tenure or tenure[name].covers(day))
+		]
+		for name in employees
 	}
 
 	worked_by_someone = set().union(*available.values()) if available else set()
@@ -454,11 +475,25 @@ def load(run_doc) -> DataPackage:
 		frappe.get_all(
 			"Employee",
 			filters={"status": "Active", "name": ["in", role_holders]},
-			fields=["name", "custom_fte"],
+			fields=["name", "custom_fte", "date_of_joining", "relieving_date"],
 		)
 		if role_holders
 		else []
 	)
+	# Employment bounds every other answer: nobody is scheduled before they join or after
+	# they leave, whatever their roles, rota or the books say. Somebody employed on no day
+	# of the horizon is not in the run at all.
+	tenure = {
+		emp.name: Tenure(
+			joined=getdate(emp.date_of_joining) if emp.date_of_joining else None,
+			relieved=getdate(emp.relieving_date) if emp.relieving_date else None,
+		)
+		for emp in raw_employees
+		if emp.date_of_joining or emp.relieving_date
+	}
+	raw_employees = [
+		emp for emp in raw_employees if emp.name not in tenure or tenure[emp.name].clip(all_days)
+	]
 	active_employees = {emp.name for emp in raw_employees}
 
 	employee_role_lists: dict[str, list[str]] = {}
@@ -557,7 +592,10 @@ def load(run_doc) -> DataPackage:
 	target_shifts: dict[str, int] = {}
 	role_target_shifts: dict[tuple[str, str], float] = {}
 
-	fulltime_shifts = _fulltime_shifts_in_period(all_days)
+	# Prorated to the part of the horizon the employee is employed for: a leaver's month
+	# target crammed into their last week is not what their FTE means. Holidays and leave
+	# are not prorated here; employment is, because outside it there is no contract at all.
+	fulltime_shifts: dict[str, float] = {}
 
 	for emp in raw_employees:
 		name = emp.name
@@ -565,8 +603,10 @@ def load(run_doc) -> DataPackage:
 			continue
 
 		employees.append(name)
+		employed = tenure[name].clip(all_days) if name in tenure else all_days
+		fulltime_shifts[name] = _fulltime_shifts_in_period(employed)
 		fte_pct = cast(float, emp.custom_fte) or 100.0
-		target_shifts[name] = round(fte_pct / 100.0 * fulltime_shifts)
+		target_shifts[name] = round(fte_pct / 100.0 * fulltime_shifts[name])
 
 	# ── Employee Role Synergy ────────────────────────────────────────────────
 	# Extra value a pair earns sharing a room, beyond what each earns on their own. Sparse:
@@ -599,13 +639,13 @@ def load(run_doc) -> DataPackage:
 	# beyond that ceiling, which is the point: these expectations are informal.
 	for (name, role), pct in role_fte_pct.items():
 		if name in target_shifts:
-			role_target_shifts[(name, role)] = pct / 100.0 * fulltime_shifts
+			role_target_shifts[(name, role)] = pct / 100.0 * fulltime_shifts[name]
 
 	# ── The calendar ──────────────────────────────────────────────────────────
 	# Read per employee, from Frappe HR's own `Holiday List Assignment`, rather than from
 	# one list on `Optimizer Settings`. See `_availability` for the split between the
 	# weekly offs (which define the horizon) and the holidays (which are personal).
-	available, working_days = _availability(employees, all_days)
+	available, working_days = _availability(employees, all_days, tenure)
 	employee_days = {
 		name: frozenset(days) for name, days in available.items() if len(days) != len(working_days)
 	}
@@ -678,6 +718,27 @@ def load(run_doc) -> DataPackage:
 	# days have no variable to be forced onto, so drop them before doing any resolution.
 	working_day_set = set(working_days)
 	existing = [sa for sa in existing if getdate(sa.start_date) in working_day_set]
+
+	# A record dated outside somebody's employment is stale, not a day they worked: the
+	# books do *not* outrank the relieving date. Left out and reported for HR to cancel,
+	# rather than refused even for a bound employee: the schedule this would contradict
+	# is one they no longer have.
+	def _outside_tenure(sa) -> bool:
+		return sa.employee in tenure and not tenure[sa.employee].covers(getdate(sa.start_date))
+
+	for sa in existing:
+		if _outside_tenure(sa):
+			unresolved_assignments.append(
+				(
+					sa.employee,
+					getdate(sa.start_date),
+					frappe._(
+						"Shift Assignment {0} falls outside {1}'s employment ({2}) and was left out — "
+						"cancel it"
+					).format(sa.name, sa.employee, _tenure_label(tenure[sa.employee])),
+				)
+			)
+	existing = [sa for sa in existing if not _outside_tenure(sa)]
 
 	# A bound employee's settled week is read straight off their Shift Schedule, never
 	# written to the books first: submitted Shift Assignments are real documents with

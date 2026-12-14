@@ -18,7 +18,9 @@ def datapackage_cache_key(run_name) -> str:
 	# binding_conflicts, so a stale entry would silently unfreeze a settled schedule
 	# v4: adds unresolved_assignments, and the Shift Assignments a run sees can now change
 	# under it (autoshift.rota materialises settled schedules just before a solve)
-	return f"DataPackage:v4:{run_name}"
+	# v5: employees are clipped to their employment (date_of_joining..relieving_date), so a
+	# stale entry would still schedule a leaver after they leave
+	return f"DataPackage:v5:{run_name}"
 
 
 # Approximate hue (HSV degrees) of each named "Roster Color" on Shift Type, so a
@@ -173,6 +175,7 @@ class OptimizerRun(Document):
 			frappe.throw(frappe._("Only Draft runs can be solved."))
 		from autoshift.optimizer.solver import run_solve
 
+		_cut_off_leavers()
 		data = self.cache_datapackage()
 		self.set("status", "Solving")
 		timed_out = run_solve(
@@ -662,6 +665,28 @@ class OptimizerRun(Document):
 		from autoshift.optimizer.committer import commit
 
 		commit(str(self.name))
+
+
+def _cut_off_leavers() -> None:
+	"""End leavers' rotas at their relieving date before a solve, and say so if any changed.
+
+	Housekeeping, not input: the loader already clips everyone to their employment on
+	read (see `rota.presence`), so this changes nothing the solve sees or hashes. It runs
+	here because starting a solve is a natural moment to bring the settled schedules into
+	line with who is actually employed.
+	"""
+	from autoshift.rota.presence import cut_off_leavers
+
+	changed = cut_off_leavers()
+	if changed["employees"]:
+		frappe.msgprint(
+			frappe._(
+				"Ended {0} and deleted {1} Shift Schedule Assignment(s) running past the relieving "
+				"date of: {2}"
+			).format(len(changed["ended"]), len(changed["deleted"]), ", ".join(changed["employees"])),
+			title=frappe._("Rotas cut off at relieving date"),
+			indicator="blue",
+		)
 
 
 def _objective_breakdown(raw: str | None, employee_names: dict[str, str]) -> list[dict] | None:

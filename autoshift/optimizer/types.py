@@ -25,6 +25,22 @@ MODE_EXCLUSIVE = "Exclusive"
 MODE_COLLATERAL = "Collateral"
 
 
+def rules_hash(rules: Iterable[tuple[str, str, str, float]]) -> str:
+	"""Identity of a set of rule specs, as `(rule_name, builtin_key, custom_code, weight)`.
+
+	What `Optimization Ruleset Snapshot` is named by, and what an `Optimization Ruleset`
+	stores as `ruleset_hash`, so a solved run can tell which named ruleset (if any) still
+	holds exactly the rules it was solved with. Order-free, and a weight of `1` hashes as
+	`1.0`: the same selection must hash identically whichever way it was read.
+	"""
+	canonical = sorted(
+		[str(name), str(key or ""), str(code or ""), float(1.0 if weight is None else weight)]
+		for name, key, code, weight in rules
+	)
+	blob = json.dumps(canonical, separators=(",", ":"))
+	return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
 @dataclass(frozen=True)
 class DataPackage:
 	FLAG = str

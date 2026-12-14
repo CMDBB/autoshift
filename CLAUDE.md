@@ -84,7 +84,9 @@ re-uses a run whose `input_hash` already matches rather than solving it again.
 
 **A solve reads, it never writes.** Unrecorded rota days reach the model through
 `rota.materialize.settled_rows`, so a horizon hashes identically whether or not its records
-exist. Records are created only on explicit request.
+exist. Records are created only on explicit request. The one write a solve makes is
+housekeeping that changes nothing it reads: it ends a leaver's rota at their relieving
+date (`rota/presence.py`).
 
 **Everything Frappe-free is unit-tested.** Each package splits its arithmetic from its DB
 reads on purpose — `optimizer/` minus `data_loader`, `wallchart/chart.py`, `rota/cycle.py`,

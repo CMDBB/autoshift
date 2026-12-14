@@ -925,6 +925,24 @@ def discard_draft(discipline: str, start: str, view_weeks: int | str) -> dict:
 	return get_state(discipline, start, view_weeks)
 
 
+def drop_orphaned_schedules(schedule_names) -> None:
+	"""Delete each private Shift Schedule that no Shift Schedule Assignment points at anymore.
+
+	A private (`custom_manually_edited`) schedule an edit fully emptied is dead weight. A
+	shared, zawin2frappe-owned one is never touched here: deleting this employee's own
+	Shift Schedule Assignment row only unlinks it.
+	"""
+	for schedule_name in schedule_names:
+		if frappe.db.exists("Shift Schedule Assignment", {"shift_schedule": schedule_name}):
+			continue
+		if not frappe.db.get_value("Shift Schedule", schedule_name, "custom_manually_edited"):
+			continue
+		doc = frappe.get_doc("Shift Schedule", schedule_name)
+		if doc.docstatus == 1:
+			doc.cancel()
+		frappe.delete_doc("Shift Schedule", schedule_name, ignore_permissions=True)
+
+
 @frappe.whitelist()
 def apply_draft(discipline: str, start: str, view_weeks: int | str) -> dict:
 	"""Commit the draft's `EditPlan`: end the assignments it supersedes, create its
@@ -1051,18 +1069,7 @@ def apply_draft(discipline: str, start: str, view_weeks: int | str) -> dict:
 	for name in plan.promote:
 		frappe.db.set_value("Shift Schedule Assignment", name, "custom_unconfirmed", 0)
 
-	# A private (manually_edited) Shift Schedule an edit fully emptied is dead weight.
-	# A shared, zawin2frappe-owned one is never touched here — only unlinked, by the
-	# delete of this employee's own Shift Schedule Assignment row above.
-	for schedule_name in orphaned_schedules:
-		if frappe.db.exists("Shift Schedule Assignment", {"shift_schedule": schedule_name}):
-			continue
-		if not frappe.db.get_value("Shift Schedule", schedule_name, "custom_manually_edited"):
-			continue
-		doc = frappe.get_doc("Shift Schedule", schedule_name)
-		if doc.docstatus == 1:
-			doc.cancel()
-		frappe.delete_doc("Shift Schedule", schedule_name, ignore_permissions=True)
+	drop_orphaned_schedules(orphaned_schedules)
 
 	return {
 		"created": len(created),

@@ -363,11 +363,20 @@ def settled_rows(first: datetime.date, last: datetime.date, employees: set[str])
 	if not rotas:
 		return []
 
+	# Nobody works before they join or after they leave, whatever their rota says. This
+	# is clipped here on read, and `presence.cut_off_leavers` also ends the rota itself
+	# when a solve starts; the clip is what keeps a horizon's hash the same either way.
+	from .presence import tenures
+
+	tenure = tenures(employees)
 	covered = _covered(employees, first, last)
 	per_day = one_shift_per_day()
 	rows = []
 	for rota in rotas:
-		for day in occurrences(rota, first, last):
+		days = occurrences(rota, first, last)
+		if rota.employee in tenure:
+			days = tenure[rota.employee].clip(days)
+		for day in days:
 			key = (rota.employee, day) if per_day else (rota.employee, day, rota.shift_type)
 			if key in covered:
 				continue

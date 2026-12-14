@@ -13,6 +13,7 @@ from autoshift.rota.cycle import Rota, monday_of
 from autoshift.rota.edit import (
 	Change,
 	apply_changes,
+	cut_off,
 	describe_change,
 	minimal_cycle,
 	phase_fractions,
@@ -1054,3 +1055,55 @@ def test_backdate_is_described_in_terms_of_the_pattern_it_starts():
 		f"E1: started AM at B1 from this week (was starting "
 		f"{(VIEW + datetime.timedelta(weeks=3) + ONE_DAY).isoformat()})"
 	)
+
+
+# ── cut_off ──────────────────────────────────────────────────────────────────
+
+LEAVES = datetime.date(2026, 10, 16)  # a Friday
+
+
+def test_cut_off_ends_a_running_pattern_at_the_relieving_date():
+	terminations, deletions = cut_off([rota("SSA-1", [MON, FRI], anchor=ANCHOR)], {"E1": LEAVES})
+
+	assert [(t.assignment, t.last_day) for t in terminations] == [("SSA-1", LEAVES)]
+	assert deletions == []
+
+
+def test_cut_off_pulls_back_a_pattern_ending_after_the_relieving_date():
+	later = LEAVES + datetime.timedelta(weeks=4)
+	terminations, _ = cut_off([rota("SSA-1", [MON], anchor=ANCHOR, until=later)], {"E1": LEAVES})
+
+	assert [t.last_day for t in terminations] == [LEAVES]
+
+
+def test_cut_off_leaves_a_pattern_already_ending_in_time_alone():
+	"""Idempotent: once ended, a second cleanup finds nothing to do."""
+	assert cut_off([rota("SSA-1", [MON], anchor=ANCHOR, until=LEAVES)], {"E1": LEAVES}) == ([], [])
+	earlier = LEAVES - datetime.timedelta(weeks=2)
+	assert cut_off([rota("SSA-1", [MON], anchor=ANCHOR, until=earlier)], {"E1": LEAVES}) == ([], [])
+
+
+def test_cut_off_deletes_a_pattern_that_only_starts_after_the_relieving_date():
+	"""Anchored on the Sunday after they leave: it never covers a day of their employment."""
+	starts_later = LEAVES + datetime.timedelta(days=2)
+	terminations, deletions = cut_off([rota("SSA-1", [MON], anchor=starts_later)], {"E1": LEAVES})
+
+	assert terminations == []
+	assert deletions == ["SSA-1"]
+
+
+def test_cut_off_ends_rather_than_deletes_a_pattern_starting_in_the_leaving_week():
+	"""A pattern whose first covered week contains the relieving date has a real day to keep."""
+	anchor = monday_of(LEAVES) - ONE_DAY  # first covered week is the leaving week
+	terminations, deletions = cut_off([rota("SSA-1", [MON], anchor=anchor)], {"E1": LEAVES})
+
+	assert [t.assignment for t in terminations] == ["SSA-1"]
+	assert deletions == []
+
+
+def test_cut_off_ignores_employees_with_no_relieving_date():
+	rotas = [rota("SSA-1", [MON], anchor=ANCHOR), rota("SSA-2", [TUE], anchor=ANCHOR, employee="E2")]
+	terminations, deletions = cut_off(rotas, {"E2": LEAVES})
+
+	assert [t.assignment for t in terminations] == ["SSA-2"]
+	assert deletions == []

@@ -228,6 +228,15 @@ def sweep(scan_name: str) -> None:
 	scan = frappe.get_doc("Horizon Scan", scan_name)
 	pending = [row.name for row in (scan.get("windows") or []) if row.status == STATUS_PENDING]
 
+	if pending:
+		# Housekeeping, once per sweep rather than per window: end leavers' rotas at their
+		# relieving date. Changes nothing a window solves or hashes; the loader already
+		# clips everyone to their employment (see `rota.presence`).
+		from autoshift.rota.presence import cut_off_leavers
+
+		cut_off_leavers()
+		frappe.db.commit()  # nosemgrep
+
 	for row_name in pending:
 		if frappe.db.get_value("Horizon Scan", scan_name, "cancel_requested"):
 			_finish(scan_name, "Paused")
