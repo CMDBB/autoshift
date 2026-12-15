@@ -29,6 +29,9 @@ import contextlib
 import datetime
 import io
 import itertools
+import linecache
+import time
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from types import FunctionType
@@ -1322,6 +1325,87 @@ def rules_in_group(group: str) -> set[str]:
 # ── Custom rules ──────────────────────────────────────────────────────────────
 
 
+def custom_rule_filename(rule_name: str) -> str:
+	"""The pseudo-filename a Custom Code rule's source is compiled under, as tracebacks show it."""
+	return f"<Optimization Rule: {rule_name}>"
+
+
+class RuleError(ValueError):
+	"""
+	A rule raised while the model was being built.
+
+	Says which rule, of which kind, raised what, and where: the innermost line of the rule's
+	own code and, when that differs, the line that actually raised (a KeyError deep in a
+	helper is only useful next to the rule line that called it). ``logs`` carries the build
+	log up to and including the failure, which would otherwise be lost with the return
+	value of :func:`apply_rules`. The original exception stays chained as ``__cause__``.
+	"""
+
+	def __init__(self, rule: str, builtin_key: str | None, cause: BaseException, logs: str):
+		self.rule = rule
+		self.builtin_key = builtin_key
+		self.logs = logs
+		kind = f"built-in {builtin_key}" if builtin_key else "Custom Code"
+		lines = [f"Optimization Rule {rule!r} ({kind}) raised {type(cause).__name__}: {cause}"]
+		lines += [f"  {where}" for where in _blame(rule, builtin_key, cause)]
+		hint = _hint(cause)
+		if hint:
+			lines.append(f"  {hint}")
+		super().__init__("\n".join(lines))
+
+
+# Frames under these files belong to "the rule"; anything else it calls is a helper.
+_RULE_FILES = (__file__.removesuffix("c"),)
+
+
+def _blame(rule: str, builtin_key: str | None, cause: BaseException) -> list[str]:
+	frames = traceback.extract_tb(cause.__traceback__)
+	if not frames:
+		return []
+	own = custom_rule_filename(rule)
+	mine = [f for f in frames if (f.filename == own if not builtin_key else f.filename in _RULE_FILES)]
+	where = []
+	if mine:
+		f = mine[-1]
+		where.append(f"in the rule, line {f.lineno} ({f.name}): {(f.line or '').strip()}")
+	last = frames[-1]
+	if not mine or last is not mine[-1]:
+		where.append(f"raised at {last.filename}:{last.lineno} ({last.name}): {(last.line or '').strip()}")
+	return where
+
+
+def _hint(cause: BaseException) -> str:
+	# A KeyError's text is the bare key, which says nothing on its own about which mapping
+	# lacked it. Name what a key of that shape is, from the package being built.
+	if not isinstance(cause, KeyError) or not cause.args:
+		return ""
+	key = cause.args[0]
+	data = _BUILDING.get("data")
+	if data is None:
+		return ""
+	parts = key if isinstance(key, tuple) else (key,)
+	about = []
+	for part in parts:
+		if part in data.speculative:
+			about.append(f"{part!r} is a speculated person (Staffing Speculation), not an Employee")
+		elif part in data.employee_roles:
+			about.append(f"{part!r} is a scheduled employee")
+		elif part in data.roles:
+			about.append(f"{part!r} is a Scheduling Role")
+		elif part in data.branches:
+			about.append(f"{part!r} is a branch")
+		elif part in data.shift_types:
+			about.append(f"{part!r} is a shift type")
+		elif isinstance(part, datetime.date) and part not in data.working_days:
+			about.append(f"{part} is not a working day of this horizon")
+	return ("key: " + "; ".join(about)) if about else ""
+
+
+# The package apply_rules is currently building from, for _hint. Module state rather than an
+# argument because RuleError is raised from inside the loop that knows it.
+_BUILDING: dict[str, DataPackage] = {}
+
+
 def compile_custom_rule(rule_name: str, code: str) -> Callable[[RuleContext], None]:
 	"""
 	Compile the Python source of a Custom Code rule and return its ``apply`` function.
@@ -1341,11 +1425,16 @@ def compile_custom_rule(rule_name: str, code: str) -> Callable[[RuleContext], No
 		"vname": _vname,
 		"path": path,
 	}
+	filename = custom_rule_filename(rule_name)
+	# Exec'd source has no file behind it, so a traceback through it prints the line number
+	# and nothing else. Registering the text with linecache (no mtime, so `checkcache` leaves
+	# it alone) makes every traceback, ours and Frappe's Error Log alike, quote the line.
+	linecache.cache[filename] = (len(code), None, code.splitlines(keepends=True), filename)
 	try:
 		# source: ../autoshift/doctype/optimization_rule/optimization_rule.json
 		# developer must ensure that no unauthorized user can add/edit/validate rules
 		# nosemgrep: frappe-semgrep-rules.rules.security.frappe-codeinjection-eval
-		exec(compile(code, f"<Optimization Rule: {rule_name}>", "exec"), namespace)
+		exec(compile(code, filename, "exec"), namespace)
 	except Exception as exc:
 		raise ValueError(f"Optimization Rule {rule_name!r}: implementation failed to load: {exc}") from exc
 	apply_fn = namespace.get("apply")
@@ -1439,9 +1528,18 @@ def apply_rules(ctx: RuleContext) -> str:
 	BuiltinRule.check_ruleset({key for _, key, _, _ in specs})
 	specs = order_specs(specs)
 	logs = io.StringIO()
+	_BUILDING["data"] = ctx.data
 	for name, builtin_key, code, weight in specs:
 		ctx._current_weight = weight
 		ctx._current_rule = name
+		kind = builtin_key or "custom"
+		# One line per rule, written *before* it runs, so a crash's log ends on the rule
+		# that crashed, followed by what it changed in the model when it gets that far.
+		print(f"== {name} [{kind}] weight={weight}", file=logs)
+		constraints_before = ctx.prob.numConstraints()
+		variables_before = ctx.prob.numVariables()
+		terms_before = len(ctx.objective_terms)
+		started = time.perf_counter()
 		if builtin_key in BUILTIN_RULES and BUILTIN_RULES[builtin_key].kind == KIND_OBJECTIVE:
 			# Every objective rule that ran gets a (possibly empty) entry, so a rule that
 			# happens to contribute nothing this run — nobody staffs a second room, no role
@@ -1463,9 +1561,24 @@ def apply_rules(ctx: RuleContext) -> str:
 					compile_custom_rule(name, code)(ctx)
 			else:
 				raise ValueError(f"Optimization Rule {name!r} has no implementation and cannot be used.")
+		except Exception as exc:
+			print(f"   FAILED after {time.perf_counter() - started:.2f}s", file=logs)
+			error = RuleError(name, builtin_key, exc, "")
+			_BUILDING.clear()
+			print(str(error), file=logs)
+			error.logs = logs.getvalue()
+			raise error from exc
 		finally:
 			ctx._current_weight = 1.0
 			ctx._current_rule = ""
+		print(
+			f"   ok {time.perf_counter() - started:.2f}s"
+			f" +{ctx.prob.numConstraints() - constraints_before} constraints"
+			f" +{ctx.prob.numVariables() - variables_before} variables"
+			f" +{len(ctx.objective_terms) - terms_before} objective terms",
+			file=logs,
+		)
+	_BUILDING.clear()
 	return logs.getvalue()
 
 
