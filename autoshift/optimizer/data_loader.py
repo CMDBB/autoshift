@@ -15,7 +15,7 @@ from frappe.utils import getdate as _getdate
 
 from ..rota import materialize
 from ..rota.cycle import Tenure
-from . import types
+from . import speculation, types
 from .rules import BUILTIN_RULES
 from .types import MODE_COLLATERAL, MODE_FLEXIBLE, DataPackage, resolve_assignment_role
 from .types import planning_days as _planning_days
@@ -290,7 +290,11 @@ def _tenure_label(tenure: Tenure) -> str:
 
 
 def _availability(
-	employees: list[str], all_days: list[datetime.date], tenure: dict[str, Tenure] | None = None
+	employees: list[str],
+	all_days: list[datetime.date],
+	tenure: dict[str, Tenure] | None = None,
+	companies: dict[str, str] | None = None,
+	restrict: dict[str, set[datetime.date]] | None = None,
 ) -> tuple[dict[str, list[datetime.date]], list[datetime.date]]:
 	"""Which days each employee may be scheduled on, and the horizon that follows.
 
@@ -330,6 +334,11 @@ def _availability(
 	`tenure` takes away every day before an employee joins or after they leave. That
 	happens before the union, so a day only a leaver would have worked does not stay in
 	the horizon.
+
+	`companies` and `restrict` are for speculated staff (`optimizer.speculation`): the
+	company whose calendar a placeholder id works to, having no Employee record to say so,
+	and the only days it may work at all — its rota's. Both apply before the union too, so
+	a hypothetical person cannot bring a day into the horizon their rota never names.
 	"""
 	from autoshift.rota.holidays import calendars
 
@@ -341,7 +350,7 @@ def _availability(
 	# the picture and the model cannot disagree about which days are worked. What stays
 	# here is the *policy*: a solve refuses to plan on a company with no calendar, where a
 	# chart would carry on.
-	resolved = calendars(employees, first, last)
+	resolved = calendars(employees, first, last, companies)
 	for company in resolved.unresolved:
 		frappe.throw(
 			frappe._(
@@ -358,17 +367,46 @@ def _availability(
 		_warn_uncovered_horizon(company, names, all_days)
 
 	tenure = tenure or {}
+	restrict = restrict or {}
 	available: dict[str, list[datetime.date]] = {
 		name: [
 			day
 			for day in all_days
-			if day not in resolved.blocked.get(name, ()) and (name not in tenure or tenure[name].covers(day))
+			if day not in resolved.blocked.get(name, ())
+			and (name not in tenure or tenure[name].covers(day))
+			and (name not in restrict or day in restrict[name])
 		]
 		for name in employees
 	}
 
 	worked_by_someone = set().union(*available.values()) if available else set()
 	return available, [day for day in all_days if day in worked_by_someone]
+
+
+def _speculations(run_doc, all_days: list[datetime.date]) -> list[speculation.Speculation]:
+	"""The Staffing Speculations a run selects, employed on some day of its horizon.
+
+	Re-checked here, not only on save: a role, a Shift Schedule or a Shift Location can
+	change under a saved speculation, and a hypothetical person half-applied is a worse
+	answer than a refusal.
+	"""
+	from autoshift.autoshift.doctype.staffing_speculation import staffing_speculation as source
+
+	names = source.selected(run_doc)
+	if not names:
+		return []
+	found = []
+	for spec in source.load(names):
+		problems = speculation.problems(spec)
+		if frappe.db.exists("Employee", spec.name):
+			problems.append(
+				frappe._("{0} is also the id of a real Employee; rename the speculation").format(spec.name)
+			)
+		if problems:
+			frappe.throw("<br>".join(problems), title=frappe._("Staffing Speculation {0}").format(spec.name))
+		if spec.tenure.clip(all_days):
+			found.append(spec)
+	return found
 
 
 def load(run_doc) -> DataPackage:
@@ -519,6 +557,15 @@ def load(run_doc) -> DataPackage:
 	]
 	active_employees = {emp.name for emp in raw_employees}
 
+	# ── Speculated staff ─────────────────────────────────────────────────────
+	# Hypothetical people the run schedules as if employed, under their speculation's
+	# name (`optimizer.speculation`). From here on they go wherever a real employee's
+	# figures go, so nothing downstream of the package has to know about them.
+	speculations = _speculations(run_doc, all_days)
+	speculative = frozenset(spec.name for spec in speculations)
+	for spec in speculations:
+		tenure[spec.name] = spec.tenure
+
 	employee_role_lists: dict[str, list[str]] = {}
 	max_rpe: dict[tuple[str, str], int] = {}
 	role_fte_pct: dict[tuple[str, str], float] = {}
@@ -546,6 +593,28 @@ def load(run_doc) -> DataPackage:
 			role_mode_overrides[pair] = override
 		if _is_binding(row, role_binding):
 			binding_pairs.add(pair)
+	for spec in speculations:
+		# Every role a pattern is worked in binds them, as a binding role binds a real
+		# holder: the ruleset's `role_binding` rule decides how hard. A role since
+		# deactivated is dropped like an Employee Scheduling Role's would be — and a
+		# pattern still worked in it is then refused below, as a bound employee's is.
+		bound = speculation.binding_roles(spec)
+		for held in spec.roles:
+			if held.role not in role_max_rooms:
+				continue
+			pair = (spec.name, held.role)
+			employee_role_lists.setdefault(spec.name, []).append(held.role)
+			max_rpe[pair] = int(held.max_rooms or role_max_rooms[held.role])
+			if held.role_fte:
+				role_fte_pct[pair] = held.role_fte
+			if held.suitability != 1.0:
+				role_suitability[pair] = held.suitability
+			if held.value_multiplier != 1.0:
+				employee_value_multiplier[pair] = held.value_multiplier
+			if held.mode_override and held.mode_override != role_mode.get(held.role, MODE_FLEXIBLE):
+				role_mode_overrides[pair] = held.mode_override
+			if held.role in bound:
+				binding_pairs.add(pair)
 	employee_roles = {e: tuple(sorted(rs)) for e, rs in employee_role_lists.items()}
 	binding_roles_by_employee: dict[str, set[str]] = {}
 	for employee, role in binding_pairs:
@@ -631,6 +700,13 @@ def load(run_doc) -> DataPackage:
 		fte_pct = cast(float, emp.custom_fte) or 100.0
 		target_shifts[name] = round(fte_pct / 100.0 * fulltime_shifts[name])
 
+	for spec in speculations:
+		if not employee_roles.get(spec.name):
+			continue
+		employees.append(spec.name)
+		fulltime_shifts[spec.name] = _fulltime_shifts_in_period(spec.tenure.clip(all_days))
+		target_shifts[spec.name] = round(spec.fte / 100.0 * fulltime_shifts[spec.name])
+
 	# ── Employee Role Synergy ────────────────────────────────────────────────
 	# Extra value a pair earns sharing a room, beyond what each earns on their own. Sparse:
 	# only configured pairs != 1.0, keyed by the sorted pair (the relation is symmetric).
@@ -668,7 +744,14 @@ def load(run_doc) -> DataPackage:
 	# Read per employee, from Frappe HR's own `Holiday List Assignment`, rather than from
 	# one list on `Optimizer Settings`. See `_availability` for the split between the
 	# weekly offs (which define the horizon) and the holidays (which are personal).
-	available, working_days = _availability(employees, all_days, tenure)
+	scheduled_speculations = [spec for spec in speculations if spec.name in employee_roles]
+	available, working_days = _availability(
+		employees,
+		all_days,
+		tenure,
+		companies={spec.name: spec.company for spec in scheduled_speculations},
+		restrict={spec.name: speculation.pattern_days(spec, all_days) for spec in scheduled_speculations},
+	)
 	employee_days = {
 		name: frozenset(days) for name, days in available.items() if len(days) != len(working_days)
 	}
@@ -771,7 +854,9 @@ def load(run_doc) -> DataPackage:
 	# (`rota.materialize.settled_rows`), so a horizon solves — and hashes — the same whether
 	# or not anybody has created those records.
 	settled = (
-		materialize.settled_rows(working_days[0], working_days[-1], binding_employees & set(employees))
+		materialize.settled_rows(
+			working_days[0], working_days[-1], (binding_employees & set(employees)) - speculative
+		)
 		if working_days
 		else []
 	)
@@ -788,6 +873,22 @@ def load(run_doc) -> DataPackage:
 		)
 		for row in settled
 		if getdate(row["date"]) in working_day_set
+	)
+	# A speculated person's rota, expanded the same way and standing in the same place.
+	existing.extend(
+		frappe._dict(
+			name=None,
+			rota=pattern.rota.assignment,
+			speculation=spec.name,
+			employee=spec.name,
+			shift_type=pattern.rota.shift_type,
+			start_date=day,
+			shift_location=pattern.rota.shift_location,
+			custom_scheduling_role=pattern.rota.scheduling_role,
+			collateral_roles=[],
+		)
+		for spec in scheduled_speculations
+		for pattern, day in speculation.settled(spec, working_days)
 	)
 
 	# Source of truth for branch and discipline: Shift Assignment -> Shift Location ->
@@ -862,6 +963,10 @@ def load(run_doc) -> DataPackage:
 		"""
 		if sa.name:
 			message = frappe._("Shift Assignment {0}: {1}").format(sa.name, reason)
+		elif sa.get("speculation"):
+			message = frappe._("Staffing Speculation {0} on {1}: {2}").format(
+				sa.speculation, frappe.utils.formatdate(sa.start_date), reason
+			)
 		else:
 			message = frappe._("Shift Schedule Assignment {0} on {1}: {2}").format(
 				sa.rota, frappe.utils.formatdate(sa.start_date), reason
@@ -986,4 +1091,5 @@ def load(run_doc) -> DataPackage:
 		employee_value_multiplier=employee_value_multiplier,
 		employee_synergy=employee_synergy,
 		barebones=frozenset(barebones),
+		speculative=frozenset(spec.name for spec in scheduled_speculations),
 	)

@@ -1,0 +1,78 @@
+{
+ "actions": [],
+ "creation": "2026-12-14 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "scheduling_role",
+  "max_rooms",
+  "role_fte",
+  "assignment_mode_override",
+  "suitability",
+  "value_multiplier"
+ ],
+ "fields": [
+  {
+   "fieldname": "scheduling_role",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Scheduling Role",
+   "options": "Scheduling Role",
+   "reqd": 1
+  },
+  {
+   "description": "Blank inherits Scheduling Role's Max Rooms Per Holder.",
+   "fieldname": "max_rooms",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Max Rooms Override",
+   "non_negative": 1
+  },
+  {
+   "description": "Percent, as on Employee Scheduling Role. Blank means no agreed split.",
+   "fieldname": "role_fte",
+   "fieldtype": "Float",
+   "label": "Agreed FTE % in Role",
+   "non_negative": 1
+  },
+  {
+   "description": "Blank inherits the Scheduling Role's Assignment Mode.",
+   "fieldname": "assignment_mode_override",
+   "fieldtype": "Select",
+   "label": "Assignment Mode Override",
+   "options": "\nFlexible\nExclusive\nCollateral"
+  },
+  {
+   "default": "1",
+   "description": "As on Employee Scheduling Role: 1 for a regular holder, higher for a worse fit.",
+   "fieldname": "suitability",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Suitability",
+   "non_negative": 1,
+   "precision": "2"
+  },
+  {
+   "default": "1",
+   "description": "As on Employee Scheduling Role: multiplies this holder's share of a staffed room's value.",
+   "fieldname": "value_multiplier",
+   "fieldtype": "Float",
+   "label": "Value Multiplier In A Staffed Room",
+   "non_negative": 1,
+   "precision": "2"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-14 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Autoshift",
+ "name": "Staffing Speculation Role",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

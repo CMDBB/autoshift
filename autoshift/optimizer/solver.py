@@ -17,7 +17,7 @@ import pulp
 from autoshift.optimizer.types import DataPackage
 
 from . import diagnostics, model_builder
-from .rules import BREAKDOWN_VERSION, objective_tree
+from .rules import BREAKDOWN_VERSION, RuleError, objective_tree
 
 # Statuses whose result can be safely reused for an identical input hash.
 CACHEABLE_STATUSES = ("Solved", "Failed", "Approved", "Committed")
@@ -35,6 +35,11 @@ MIP_GAP_REL = 0.01
 # Seconds the failure diagnosis may spend on its own elastic solve. It runs after a solve
 # has already failed, so a planner is waiting on it — keep it well under the sync budget.
 DIAGNOSIS_TIME_LIMIT = 30
+
+
+# Lead line of a Solver Log whose model never got built because a rule raised; the scanner
+# reads it back to report the window as broken rather than infeasible.
+BUILD_FAILED = "Model build failed in rule"
 
 
 def find_cached_runs(input_hash: str, exclude_name: str | None = None) -> list[str]:
@@ -185,7 +190,9 @@ def run_solve(
 					run.append(
 						"solution_table",
 						{
-							"employee": e,
+							# a speculated person has no Employee record to link to
+							"employee": None if e in data.speculative else e,
+							"staffing_speculation": e if e in data.speculative else None,
 							"scheduling_role": r,
 							"shift_type": s,
 							"date": str(d),
@@ -240,13 +247,21 @@ def run_solve(
 				f"--- Rules Logs ---\n{rule_logs}\n--- Solver Logs ---\n{solver_log}",
 			)
 			run.set("status", "Failed")
-	except Exception:
+	except Exception as exc:
 		tb = traceback.format_exc()
-		frappe.log_error(tb, f"Optimizer Run failed: {run_name}")
-		run.set(
-			"solver_log",
-			f"{(str(run.get('solver_log')) or '')}\n\nException:\n{tb}\n\n{_explain_failure(data)}",
-		)
+		if isinstance(exc, RuleError):
+			# The rule that broke the build, and the build log up to it, lead the log:
+			# the traceback beneath is the long form of the same answer.
+			head = f"{BUILD_FAILED} {exc.rule!r}.\n\n--- Rules Logs ---\n{exc.logs}"
+			title = f"Optimizer Run failed: {run_name} (rule {exc.rule})"
+			# Diagnostics would rebuild the same model and crash in the same rule.
+			explanation = ""
+		else:
+			explanation = _explain_failure(data)
+			head = str(run.get("solver_log") or "")
+			title = f"Optimizer Run failed: {run_name}"
+		frappe.log_error(tb, title[:140])
+		run.set("solver_log", f"{head}\n\nException:\n{tb}\n\n{explanation}")
 		run.set("status", "Failed")
 	finally:
 		if run.status != "Draft":  # a timed-out attempt is still a Draft, following its ruleset

@@ -32,7 +32,9 @@ from collections.abc import Sequence
 
 import frappe
 
+from autoshift.autoshift.doctype.staffing_speculation import staffing_speculation
 from autoshift.optimizer import solver
+from autoshift.optimizer.speculation import slot_person
 from autoshift.optimizer.types import planning_days
 from autoshift.scanner import horizon
 from autoshift.utils import background_workers_alive
@@ -96,6 +98,28 @@ def plan(scan) -> None:
 
 	scan.weeks_total = len(windows)
 	scan.weeks_done = sum(1 for row in scan.get("windows") or [] if row.status not in horizon.UNSCANNED)
+
+
+def reset_windows(scan) -> None:
+	"""Send every window back to `Pending`, for a change that touches all of them.
+
+	A changed speculation selection is one: every window's input differs. Runs already
+	made are kept as records and simply unlinked; with `reuse_cached` the re-sweep still
+	solves nothing a window's new input matches — a week before a speculated person
+	starts hashes exactly as it did without them.
+	"""
+	for row in scan.get("windows") or []:
+		for field, value in {
+			"status": STATUS_PENDING,
+			"optimizer_run": None,
+			"input_hash": None,
+			"reused": 0,
+			"severity": None,
+			"message": None,
+			"findings": None,
+		}.items():
+			row.set(field, value)
+	scan.weeks_done = 0
 
 
 def _row_values(row) -> dict:
@@ -325,14 +349,20 @@ def solve_window(scan, row) -> str:
 		run.reload()
 
 	if run.status not in ("Solved", "Approved", "Committed"):
-		return _record_failure(
-			scan, row, run, frappe._("The window has no feasible schedule."), input_hash=input_hash
+		# A rule that crashed is not an infeasible week: say which rule, from the log's lead line
+		first = (run.get("solver_log") or "").partition("\n")[0]
+		message = (
+			first
+			if first.startswith(solver.BUILD_FAILED)
+			else frappe._("The window has no feasible schedule.")
 		)
+		return _record_failure(scan, row, run, message, input_hash=input_hash)
 
 	days = list(planning_days(frappe.utils.getdate(row.window_start), scan.mode))
 	findings = horizon.window_findings(
 		data,
-		[slot.as_dict() for slot in run.get("solution_table") or []],
+		# `horizon` keys on `employee`; a speculated person's slot names them elsewhere
+		[{**slot.as_dict(), "employee": slot_person(slot)} for slot in run.get("solution_table") or []],
 		[cell.as_dict() for cell in run.get("coverage_table") or []],
 		days,
 	)
@@ -406,13 +436,19 @@ def _draft_run(scan, row) -> "frappe.model.document.Document":
 			and frappe.utils.getdate(existing.date) == frappe.utils.getdate(row.window_start)
 			and existing.ruleset == scan.ruleset
 		):
-			return frappe.get_doc("Optimizer Run", row.optimizer_run)
+			draft = frappe.get_doc("Optimizer Run", row.optimizer_run)
+			if staffing_speculation.selected(draft) == staffing_speculation.selected(scan):
+				return draft
 
 	run = frappe.new_doc("Optimizer Run")
 	run.set("mode", scan.mode)
 	run.set("date", frappe.utils.getdate(row.window_start))
 	run.set("ruleset", scan.ruleset)
 	run.set("type", "Scan")
+	# Every window speculates the same people: a scan is the question "what if MD1 joined
+	# then", asked of every week ahead.
+	for name in staffing_speculation.selected(scan):
+		run.append("staffing_speculations", {"staffing_speculation": name})
 	run.insert(ignore_permissions=True)
 	return run
 

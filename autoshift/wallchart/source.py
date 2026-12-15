@@ -35,6 +35,7 @@ from collections import defaultdict
 
 import frappe
 
+from ..optimizer.speculation import slot_person
 from . import layout
 from .chart import KIND_ADDED, KIND_EXISTING, Slot, week_dates
 
@@ -402,6 +403,7 @@ def from_optimizer_run(run_name: str, monday: datetime.date) -> list[Slot]:
 		filters={"parent": run_name, "parenttype": "Optimizer Run"},
 		fields=[
 			"employee",
+			"staffing_speculation",
 			"scheduling_role",
 			"shift_type",
 			"date",
@@ -414,6 +416,11 @@ def from_optimizer_run(run_name: str, monday: datetime.date) -> list[Slot]:
 	)
 	if not rows:
 		return []
+	# A speculated person's slot names its Staffing Speculation, not an Employee; from
+	# here on they are keyed like anybody else, under the speculation's name.
+	speculative = {row["staffing_speculation"] for row in rows if row["staffing_speculation"]}
+	for row in rows:
+		row["employee"] = slot_person(row)
 	from autoshift.rota import notes as rota_notes
 
 	week = week_dates(monday)
@@ -435,6 +442,7 @@ def from_optimizer_run(run_name: str, monday: datetime.date) -> list[Slot]:
 	# `held` is needed either way now: it carries the per-holder max-rooms override
 	# that decides how tall a chip is drawn.
 	held = _held_roles(names)
+	held.update(_speculated_roles(speculative))
 	role_max_rooms = _role_max_rooms()
 
 	slots: list[Slot] = []
@@ -481,9 +489,28 @@ def from_optimizer_run(run_name: str, monday: datetime.date) -> list[Slot]:
 				sort_value=_sort_value(role, person, chip_sort),
 				room_index=_parse_room_index(row["room_index"]),
 				note=note_map.get((row["employee"], day.isoformat(), row["shift_type"])),
+				speculative=row["employee"] in speculative,
 			)
 		)
 	return slots
+
+
+def _speculated_roles(names: set[str]) -> dict[str, list[dict]]:
+	"""`_held_roles`' shape for speculated staff, off their Staffing Speculation Role rows.
+
+	Held for the whole of the speculation, so no validity window: the loader has already
+	clipped them to their start and end dates.
+	"""
+	if not names:
+		return {}
+	held: dict[str, list[dict]] = defaultdict(list)
+	for row in frappe.get_all(
+		"Staffing Speculation Role",
+		filters={"parent": ["in", list(names)], "parenttype": "Staffing Speculation"},
+		fields=["parent", "scheduling_role", "max_rooms"],
+	):
+		held[row["parent"]].append({"scheduling_role": row["scheduling_role"], "max_rooms": row["max_rooms"]})
+	return held
 
 
 LEAVE_FIELDS = ["name", "employee", "leave_type", "from_date", "to_date", "half_day", "half_day_date"]

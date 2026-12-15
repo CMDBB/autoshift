@@ -116,6 +116,9 @@ function format_multiplier(value) {
 	return value == null ? "" : String(Math.round(value * 100) / 100);
 }
 
+// Pin-highlight key of the Self row and column; no employee id can collide with it.
+const SELF_COL = "self:";
+
 function self_key(employee) {
 	return `self:${employee}`;
 }
@@ -140,6 +143,9 @@ autoshift.SynergyMatrix = class SynergyMatrix {
 		this.page.set_secondary_action(__("Discard Changes"), () => this.discard());
 		this.page.add_inner_button(__("Set Selected Cells…"), () => this.bulk_edit_selection());
 		this.page.add_inner_button(__("Reload"), () => this.refresh());
+		frappe.require("/assets/autoshift/js/pin_highlight.js", () => {
+			this.pins = autoshift.pin_highlight.attach(this.$body, { page: this.page });
+		});
 		$(window).on("beforeunload.synergy_matrix", () => (this.staged.size ? true : undefined));
 		this.load_disciplines();
 	}
@@ -272,7 +278,7 @@ autoshift.SynergyMatrix = class SynergyMatrix {
 
 		let head =
 			`<tr><th class="smx-emp-col">${__("Employee")}</th>` +
-			`<th class="smx-self-col" title="${esc(
+			`<th class="smx-self-col" data-hl-col="${SELF_COL}" title="${esc(
 				__(
 					"Each employee's own Value Multiplier — a different field from synergy, shown here for convenience."
 				)
@@ -281,10 +287,10 @@ autoshift.SynergyMatrix = class SynergyMatrix {
 		head += "</tr>";
 
 		const self_row =
-			`<tr class="smx-self-row">` +
-			`<td class="smx-emp-col">${__("Self")}</td>` +
-			`<td class="smx-self-col smx-corner"></td>` +
-			col_employees.map((e) => this.self_cell_html(e)).join("") +
+			`<tr class="smx-self-row" data-hl-row="${SELF_COL}">` +
+			`<td class="smx-emp-col" data-hl-row-handle>${__("Self")}</td>` +
+			`<td class="smx-self-col smx-corner" data-hl-col="${SELF_COL}"></td>` +
+			col_employees.map((e) => this.self_cell_html(e, e.employee)).join("") +
 			`</tr>`;
 
 		const rows = row_employees
@@ -293,10 +299,14 @@ autoshift.SynergyMatrix = class SynergyMatrix {
 					.map((col_emp) => this.pair_cell_html(row_emp, col_emp))
 					.join("");
 				return (
-					`<tr data-employee="${esc(row_emp.employee)}" data-search="${esc(
+					`<tr data-employee="${esc(row_emp.employee)}" data-hl-row="${esc(
+						row_emp.employee
+					)}" data-search="${esc(
 						`${row_emp.employee} ${row_emp.employee_name} ${row_emp.initials}`.toLowerCase()
 					)}">` +
-					`<td class="smx-emp-col" title="${esc(row_emp.employee)}">` +
+					`<td class="smx-emp-col" data-hl-row-handle title="${esc(
+						row_emp.employee
+					)}">` +
 					`<button type="button" class="smx-bulk" data-employee="${esc(
 						row_emp.employee
 					)}" tabindex="-1" title="${esc(
@@ -304,7 +314,7 @@ autoshift.SynergyMatrix = class SynergyMatrix {
 					)}">&#9776;</button> ${esc(
 						row_emp.employee_name || row_emp.employee
 					)}<span class="smx-initials">${esc(row_emp.initials)}</span></td>` +
-					this.self_cell_html(row_emp) +
+					this.self_cell_html(row_emp, SELF_COL) +
 					cells +
 					"</tr>"
 				);
@@ -318,6 +328,7 @@ autoshift.SynergyMatrix = class SynergyMatrix {
 		// data/staged, the same way a selection or bulk-edit repaint does.
 		$grid.find("td.smx-cell[data-key]").each((_, td) => this.paint($(td)));
 		this.apply_search();
+		if (this.pins) this.pins.apply();
 	}
 
 	col_header_html(e) {
@@ -325,7 +336,9 @@ autoshift.SynergyMatrix = class SynergyMatrix {
 		// where set, name-derived otherwise — so this reuses it rather than re-deriving from
 		// the name here and silently ignoring custom_initials when it exists.
 		return (
-			`<th class="smx-role-head" title="${esc(e.employee_name || e.employee)}">` +
+			`<th class="smx-role-head" data-hl-col="${esc(e.employee)}" title="${esc(
+				e.employee_name || e.employee
+			)}">` +
 			`<button type="button" class="smx-bulk" data-employee="${esc(
 				e.employee
 			)}" tabindex="-1" title="${esc(
@@ -354,7 +367,7 @@ autoshift.SynergyMatrix = class SynergyMatrix {
 			  )}" tabindex="-1">↗</a>`
 			: "";
 		return (
-			`<td class="smx-cell" data-key="${esc(key)}">` +
+			`<td class="smx-cell" data-key="${esc(key)}" data-hl-col="${esc(col_emp.employee)}">` +
 			`<input class="smx-input" type="text" inputmode="decimal" autocomplete="off"${readonly} ` +
 			`data-key="${esc(key)}" title="${esc(
 				`${row_emp.employee_name || row_emp.employee} × ${
@@ -364,11 +377,15 @@ autoshift.SynergyMatrix = class SynergyMatrix {
 		);
 	}
 
-	self_cell_html(emp) {
+	// `col_key` is the pin-highlight column this cell sits in: the employee's own column
+	// on the Self row, the Self column on an employee's row.
+	self_cell_html(emp, col_key) {
 		const key = self_key(emp.employee);
 		const self = this.data.self && this.data.self[emp.employee];
 		if (!self) {
-			return `<td class="smx-cell smx-self-col smx-disabled" title="${esc(
+			return `<td class="smx-cell smx-self-col smx-disabled" data-hl-col="${esc(
+				col_key
+			)}" title="${esc(
 				__("Holds no gating role this matrix can attribute a value to.")
 			)}"></td>`;
 		}
@@ -381,7 +398,9 @@ autoshift.SynergyMatrix = class SynergyMatrix {
 			  )}" tabindex="-1">↗</a>`
 			: "";
 		return (
-			`<td class="smx-cell smx-self-col" data-key="${esc(key)}">` +
+			`<td class="smx-cell smx-self-col" data-key="${esc(key)}" data-hl-col="${esc(
+				col_key
+			)}">` +
 			`<input class="smx-input" type="text" inputmode="decimal" autocomplete="off"${readonly} ` +
 			`data-key="${esc(key)}" title="${esc(
 				__("{0}'s own Value Multiplier", [emp.employee_name || emp.employee])

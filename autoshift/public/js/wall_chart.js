@@ -141,6 +141,7 @@ autoshift.wall_chart.inject_styles = function () {
 		}
 		.autoshift-wall-chart .awc-uncertain { border-style: dashed; }
 		.autoshift-wall-chart .awc-virtual { border-style: dotted; font-style: italic; }
+		.autoshift-wall-chart .awc-speculative { border-style: double; border-width: 3px; font-style: italic; }
 		.autoshift-wall-chart .awc-who.awc-traced {
 			outline: 2px solid var(--primary, #2490ef); outline-offset: 1px;
 		}
@@ -292,11 +293,14 @@ function cell_markup(cell, ctx) {
 	else classes.push(`awc-${cell.kind}`);
 	if (!ctx.clean && cell.uncertain) classes.push("awc-uncertain");
 	if (!ctx.clean && cell.virtual) classes.push("awc-virtual");
+	// Even on a clean sheet: a printed what-if must not read as a roster.
+	if (cell.speculative) classes.push("awc-speculative");
 	const title = (
 		ctx.clean
 			? [
 					cell.employee_name || cell.employee,
 					cell.role,
+					cell.speculative ? __("speculated; not a real employee") : "",
 					cell.kind === "dropped" ? __("not scheduled this week") : "",
 					cell.note,
 			  ]
@@ -311,6 +315,7 @@ function cell_markup(cell, ctx) {
 					cell.virtual
 						? __("from the Shift Schedule; no Shift Assignment records it yet")
 						: "",
+					cell.speculative ? __("speculated; not a real employee") : "",
 					cell.kind === "dropped"
 						? __("on the books; this run does not schedule it")
 						: "",
@@ -1070,6 +1075,7 @@ function export_css(options) {
 	.awc-dropped { border-color: #fca5a5; color: #991b1b; text-decoration: line-through; }
 	.awc-uncertain { border-style: dashed; }
 	.awc-virtual { border-style: dotted; font-style: italic; }
+	.awc-speculative { border-style: double; border-width: 3px; font-style: italic; }
 	.awc-mark { font-size: 0.7em; vertical-align: super; }
 	.awc-highlight-mark { font-weight: 700; font-size: 1.1em; margin-left: 0.05em; }
 	.awc-leave-band { font-style: italic; font-weight: 500; }

@@ -824,6 +824,26 @@ bench --site mysite scan-horizon --scan HS-2026-11-02-001   # resume an existing
 A scan creates no Shift Assignments and changes nothing: it is dozens of solves,
 and a solve only reads.
 
+### Speculating a new hire
+
+To see what a person who does not exist yet would do to the schedule, describe
+them as a **Staffing Speculation**: a name to show them under (e.g. `MD1`, not
+the id of any real Employee), the company whose calendar they would work to,
+their FTE, a start (and optionally end) date, the Scheduling Roles they would
+hold, and the rota they would work — one row per `Shift Schedule`, with the
+Shift Location and role it is worked in.
+
+Select it under **Speculated Staff** on an Optimizer Run, or on a Horizon Scan
+(including the scanner page's *New Horizon Scan* dialog) to ask the question of
+every week ahead. They are scheduled exactly like an employee on a binding rota:
+on their pattern days only, as hard as your ruleset's role-binding rule says.
+The wall chart draws them with a double border. Weeks before their start date
+solve exactly as they would without them, so with *Reuse identical runs* on, a
+scan only re-solves the weeks they are actually in.
+
+A run with speculated staff cannot be committed. Editing a selected speculation
+does not reset a scan's solved weeks: re-run the scan.
+
 ---
 
 ## Status Lifecycle
@@ -852,7 +872,8 @@ flowchart LR
 Optimizer Runs are **immutable** once solving starts: there is no in-place
 reset, cancel, or re-solve of the same document. Instead, every form (except
 Draft) shows **Re-run (New Copy)**, which creates a brand-new Draft run with the
-same Planning Mode, Start Date, Optimization Ruleset, and Leave Speculations,
+same Planning Mode, Start Date, Optimization Ruleset, Leave Speculations and
+Speculated Staff,
 and takes you to it. The original run is left exactly as it was — a permanent
 record of what was tried and what happened.
 

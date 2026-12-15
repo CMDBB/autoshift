@@ -160,7 +160,12 @@ class Calendars:
 	unresolved: list[str]
 
 
-def calendars(employees: list[str], first: datetime.date, last: datetime.date) -> Calendars:
+def calendars(
+	employees: list[str],
+	first: datetime.date,
+	last: datetime.date,
+	companies: dict[str, str] | None = None,
+) -> Calendars:
 	"""Resolve which days each of `employees` does not work, over `[first, last]`.
 
 	The two-part split `optimizer.data_loader._availability` is built on, extracted so
@@ -177,15 +182,22 @@ def calendars(employees: list[str], first: datetime.date, last: datetime.date) -
 	`unresolved` for the caller to make its own decision about: a solve refuses, because
 	it would otherwise plan seven-day weeks; a chart carries on, because drawing the week
 	it has beats drawing nothing.
+
+	`companies` names the company of an id that is no Employee record — a speculated
+	person (`optimizer.speculation`). Having no `Holiday List Assignment` of their own,
+	they resolve to that company's calendar, as an employee with none would.
 	"""
 	if not employees:
 		return Calendars(blocked={}, lists={}, unresolved=[])
 
 	companies = {
-		row.name: row.company
-		for row in frappe.get_all(
-			"Employee", filters={"name": ["in", list(employees)]}, fields=["name", "company"]
-		)
+		**{
+			row.name: row.company
+			for row in frappe.get_all(
+				"Employee", filters={"name": ["in", list(employees)]}, fields=["name", "company"]
+			)
+		},
+		**(companies or {}),
 	}
 	lists: dict[str, list[str]] = {}
 	unresolved: list[str] = []

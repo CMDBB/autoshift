@@ -105,6 +105,11 @@ With a run, cells are `kept` / `added` / `dropped`, plus `changed` on a moved ha
 "Create them" banner sits behind an "N not recorded" toolbar toggle and calls
 `materialize_between` through `autoshift/public/js/rota.js`.
 
+A run's **speculated staff** (`Staffing Speculation`) arrive keyed by the speculation's name
+(`source.from_optimizer_run` reads `slot_person`), take their chip height from their
+speculation's role rows (`_speculated_roles`), and draw as `speculative` chips (double
+border, italic) **even on a clean sheet** — a printed what-if must not read as a roster.
+
 ---
 
 ## Footnotes

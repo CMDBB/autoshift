@@ -20,6 +20,7 @@
   "section_break_options",
   "reuse_cached",
   "window_time_limit",
+  "staffing_speculations",
   "section_break_windows",
   "windows",
   "calendar_tab",
@@ -125,6 +126,13 @@
    "label": "Window Time Limit (s)"
   },
   {
+   "description": "Hypothetical staff every window of this scan is solved with, as on an Optimizer Run.",
+   "fieldname": "staffing_speculations",
+   "fieldtype": "Table MultiSelect",
+   "label": "Speculated Staff",
+   "options": "Staffing Speculation Selection"
+  },
+  {
    "fieldname": "section_break_windows",
    "fieldtype": "Section Break",
    "label": "Windows"
@@ -149,7 +157,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-27 00:00:00.000000",
+ "modified": "2026-12-14 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Autoshift",
  "name": "Horizon Scan",

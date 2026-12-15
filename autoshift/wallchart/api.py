@@ -163,6 +163,7 @@ def _cell(slot, room: int) -> dict:
 		"uncertain": not slot.role_certain,
 		"changed": slot.changed,
 		"virtual": slot.virtual,
+		"speculative": slot.speculative,
 		# only where the run measured a load below the holder's ceiling
 		"max_rooms": slot.max_rooms if slot.max_rooms > slot.rooms else 0,
 		# this chip's solved room number, only where room_coverage_matched_rooms

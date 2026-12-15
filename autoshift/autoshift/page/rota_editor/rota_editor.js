@@ -176,6 +176,12 @@ autoshift.RotaEditor = class RotaEditor {
 		// Holiday lists are per employee and span the whole published calendar, so this
 		// is a menu action rather than something bound to the discipline on screen.
 		this.page.add_menu_item(__("Update Holiday Lists…"), () => this.review_holiday_lists());
+		frappe.require("/assets/autoshift/js/pin_highlight.js", () => {
+			this.pins = autoshift.pin_highlight.attach(this.$body, {
+				page: this.page,
+				ignore_escape: () => !!this.$menu,
+			});
+		});
 		this.load_disciplines();
 	}
 
@@ -342,7 +348,10 @@ autoshift.RotaEditor = class RotaEditor {
 				if (!$(e.target).closest(".re-menu").length) this.close_role_menu();
 			})
 			.on("keydown.re-menu", (e) => {
-				if (e.key === "Escape") this.close_role_menu();
+				if (e.key !== "Escape" || !this.$menu) return;
+				this.close_role_menu();
+				// That Escape was the menu's; don't let it also drop pinned highlights.
+				e.stopImmediatePropagation();
 			});
 	}
 
@@ -817,9 +826,13 @@ autoshift.RotaEditor = class RotaEditor {
 			]
 				.filter(Boolean)
 				.join(" ");
-			rows += `<tr class="${rowClass}">`;
+			// Every shift-type row of one employee shares a pin key, so pinning the
+			// rowspanned name cell lights all of them.
+			rows += `<tr class="${rowClass}" data-hl-row="${frappe.utils.escape_html(
+				emp.employee
+			)}">`;
 			if (index === 0) {
-				rows += `<td class="re-emp-col" rowspan="${
+				rows += `<td class="re-emp-col" data-hl-row-handle rowspan="${
 					sections.length
 				}" title="${frappe.utils.escape_html(
 					emp.employee_name
@@ -838,7 +851,7 @@ autoshift.RotaEditor = class RotaEditor {
 				const clashClass =
 					(cell && cell.clash) || (foreign && foreign.clash) ? " re-cell-clash" : "";
 				if (readOnly || section.extra) {
-					rows += `<td class="re-cell re-cell-readonly${todayClass}${clashClass}">`;
+					rows += `<td class="re-cell re-cell-readonly${todayClass}${clashClass}" data-hl-col="${d.date}">`;
 					if (cell) rows += this.readonly_native_chip(emp, cell, section);
 					if (foreign) rows += this.foreign_chip(foreign);
 					rows += "</td>";
@@ -847,7 +860,7 @@ autoshift.RotaEditor = class RotaEditor {
 				const is_occupied_different_shift =
 					occupied_dates[emp.employee].has(d.date) && !cell && !foreign;
 				const cell_class = is_occupied_different_shift ? " re-cell-occupied" : "";
-				rows += `<td class="re-cell${cell_class}${todayClass}${clashClass}" data-employee="${emp.employee}" data-shift-type="${shift_type}" data-date="${d.date}">`;
+				rows += `<td class="re-cell${cell_class}${todayClass}${clashClass}" data-employee="${emp.employee}" data-shift-type="${shift_type}" data-date="${d.date}" data-hl-col="${d.date}">`;
 				if (cell) {
 					// "pending" (unapplied yet — see rota/editor.py._effective_rotas) is
 					// purely a visual cue now: the chip stays draggable, and further edits
@@ -949,7 +962,7 @@ autoshift.RotaEditor = class RotaEditor {
 		)}</th>`;
 		days.forEach((d) => {
 			const todayClass = d.date === today ? " re-today-col" : "";
-			head += `<th class="re-day-col${todayClass}">${d.weekday.slice(
+			head += `<th class="re-day-col${todayClass}" data-hl-col="${d.date}">${d.weekday.slice(
 				0,
 				3
 			)}<br>${d.date.slice(5)}</th>`;
@@ -987,6 +1000,7 @@ autoshift.RotaEditor = class RotaEditor {
 		}
 
 		$grid.html(`<table class="re-table"><thead>${head}</thead><tbody>${rows}</tbody></table>`);
+		if (this.pins) this.pins.apply();
 	}
 
 	render_banner() {

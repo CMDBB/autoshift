@@ -7,6 +7,7 @@ import frappe
 from frappe.model.document import Document
 
 from autoshift.optimizer import data_loader, rules, types
+from autoshift.optimizer.speculation import slot_person
 from autoshift.utils import background_workers_alive as _background_workers_alive
 
 # Time given to the synchronous attempt before falling back to a background job.
@@ -81,6 +82,13 @@ class OptimizerRun(Document):
 			self.type = "Manual"
 		if self.status == "Draft" and not self.ruleset and not self.ruleset_snapshot:  # ty:ignore[unresolved-attribute]
 			frappe.throw(frappe._("Choose the Optimization Ruleset this run should solve with."))
+
+	def on_update(self):
+		# A Draft's inputs (ruleset, leave and staff speculations) are still editable, and a
+		# package cached before the edit — the form's duplicate check loads one — would
+		# otherwise be what Solve reads.
+		if self.status == "Draft" and frappe.cache is not None:
+			frappe.cache.delete_value(datapackage_cache_key(self.name))
 
 	def cache_datapackage(self):
 		"""Load this run's `DataPackage`, cached in Redis under its own document name.
@@ -232,6 +240,8 @@ class OptimizerRun(Document):
 		new_run.set("type", "Copy")
 		for row in self.get("leaves_speculations") or []:
 			new_run.append("leaves_speculations", {"leave_application": row.leave_application})
+		for row in self.get("staffing_speculations") or []:
+			new_run.append("staffing_speculations", {"staffing_speculation": row.staffing_speculation})
 		new_run.insert()
 		if not self.ruleset:  # ty:ignore[unresolved-attribute]
 			# insert() fills an empty field with its default, the Standard Ruleset, which
@@ -331,7 +341,7 @@ class OptimizerRun(Document):
 			bg, border = shift_colors.get(s.shift_type, ("#eff6ff", "#93c5fd"))
 			day = s.date.isoformat() if hasattr(s.date, "isoformat") else str(s.date)
 			_add(
-				s.employee,
+				slot_person(s),
 				day,
 				{
 					"kind": "assigned",
@@ -425,6 +435,11 @@ class OptimizerRun(Document):
 		)
 		# Roles, not designation: designation is payroll data the optimizer no longer reads,
 		# and the roles are what explain why somebody appears in a given discipline at all.
+		# Speculated staff have no Employee record: drawn after everybody real, by name.
+		employees.extend(
+			frappe._dict(name=e, employee_name=frappe._("{0} (speculative)").format(e), image=None)
+			for e in sorted(set(active) & data.speculative)
+		)
 		for emp in employees:
 			emp["roles"] = list(data.employee_roles.get(emp["name"], ()))
 
@@ -512,7 +527,7 @@ class OptimizerRun(Document):
 		# FTE target is a number of half-days, and a collateral duty rides on the half-day
 		# its host already occupies, so counting rows would put a lead over their contract
 		# for work that costs them no extra time. `rules.fte_ceiling` counts the same way.
-		presences = {(s.employee, str(s.date), s.shift_type) for s in slots}
+		presences = {(slot_person(s), str(s.date), s.shift_type) for s in slots}
 		assigned_per_emp: dict[str, int] = {}
 		for employee, _day, _shift_type in presences:
 			assigned_per_emp[employee] = assigned_per_emp.get(employee, 0) + 1
@@ -528,6 +543,7 @@ class OptimizerRun(Document):
 			if data.employees
 			else {}
 		)
+		employee_names.update({e: frappe._("{0} (speculative)").format(e) for e in data.speculative})
 		employee_rows = sorted(
 			(
 				{
@@ -552,7 +568,8 @@ class OptimizerRun(Document):
 			if data.employees
 			else set()
 		)
-		missing_settings = len(data.employees) - len(with_settings)
+		# a speculated person has nobody to hold Employee Settings for: uniform is the answer
+		missing_settings = len(data.employees) - len(with_settings) - len(data.speculative)
 		if missing_settings:
 			warnings.append(
 				{
@@ -638,7 +655,7 @@ class OptimizerRun(Document):
 				"assignments_forced": sum(1 for s in slots if s.forced),
 				# binding is personal now: every row of a bound employee is bound, whichever
 				# role the optimizer settled the half-day into
-				"assignments_bound": sum(1 for s in slots if s.employee in data.bound_employees()),
+				"assignments_bound": sum(1 for s in slots if slot_person(s) in data.bound_employees()),
 				"target_shifts": sum(data.target_shifts.get(e, 0) for e in data.employees),
 				"employees_considered": len(data.employees),
 				"employees_scheduled": len(assigned_per_emp),
@@ -770,7 +787,7 @@ def _derive_coverage_matrix(data, slots) -> list[dict]:
 			continue
 		key = (disc, s.scheduling_role, str(s.date), s.shift_type, s.branch)
 		staffed_by_role[key] = staffed_by_role.get(key, 0) + data.max_rpe.get(
-			(s.employee, s.scheduling_role), 1
+			(slot_person(s), s.scheduling_role), 1
 		)
 
 	matrix = []

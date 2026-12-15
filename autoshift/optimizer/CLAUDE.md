@@ -90,6 +90,17 @@ instruments, in increasing cost (design notes explain why three):
 (`pi` / `dj` are `None` on a MILP). **`solver.run_solve` appends `report()` to a Failed run's
 Solver Log**; `bench diagnose-model` is the on-demand surface.
 
+**`speculation.py`** — Frappe-free. Speculated staff (`Staffing Speculation`): a hypothetical
+person the loader folds into the package under the speculation's name, wherever a real
+employee's figures go — roles, FTE target prorated to their tenure, a calendar from their
+company, their pattern days in `forced`, every pattern role a binding pair. So the ruleset's
+`role_binding` choice settles them like anybody bound, and nothing downstream of the package
+special-cases them. **Available on pattern days only** (`pattern_days` → `employee_days`,
+via `_availability(restrict=…)`, before the union, so they never add a day to the horizon).
+`DataPackage.speculative` (sparse, out of the hash when empty) only tells the solver to write
+their slots against the speculation instead of an Employee. A run selecting any **cannot
+commit**. Tests: `tests/test_speculation.py`.
+
 **`editor_support.py`** — introspects RuleContext/DataPackage for the rule editor's completions.
 
 **`rule_scratchpad.py`** — a drafting space mirroring the rule namespace. **Committed *and*
@@ -134,6 +145,15 @@ Mechanics:
   `fte_soft_ceiling` a one-sided one with a single variable, `room_load_objective` a convex
   per-holder room-load cost with one-room tranches (convex, so no binaries).
 - `compile_custom_rule()` execs Custom Code source expecting `apply(ctx)`.
+- **A rule that raises is reported as `RuleError`** (a `ValueError`, original chained): which
+  rule, its kind, the innermost line of its own code and the line that actually raised, plus a
+  hint naming what a `KeyError`'s key is in the package (a speculated person, an employee, a
+  role, a day outside the horizon). Custom Code source is registered with `linecache`, so every
+  traceback quotes its lines. `apply_rules` logs one line per rule *before* running it, then its
+  time and the constraints / variables / objective terms it added; `RuleError.logs` carries that
+  log to the crash. `solver.run_solve` leads a failed run's Solver Log with it
+  (`BUILD_FAILED`), skips diagnostics (they would crash in the same rule), and the scanner
+  shows that line as the window's message instead of "no feasible schedule".
 - `apply_rules()` applies `DataPackage.rules`; **an empty selection means all built-ins at
   weight 1.0** (pre-ruleset behaviour that unit tests rely on). It pre-registers every built-in
   Objective rule, so one contributing nothing this run still reports its 0.

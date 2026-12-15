@@ -151,3 +151,14 @@ its row and column.
 
 **The page is routed `synergy-matrix`, apart from the doctype it edits** — `Employee Role
 Synergy`'s own list view already claims `employee-role-synergy`.
+
+## Pinned highlights (Role Matrix, Synergy Matrix, Rota Editor)
+
+`autoshift/public/js/pin_highlight.js` (`autoshift.pin_highlight.attach`). Clicking a
+`th[data-hl-col]` or a `[data-hl-row-handle]` cell toggles a pin; pins stay until Escape or
+the **Remove Highlights** inner button (shown only while something is pinned). Pins are keyed
+by **data attributes, never position** — each `<tr>` carries `data-hl-row`, each cell of a
+column (header included) `data-hl-col` — so they survive re-renders and work under the Rota
+Editor's rowspanned employee cell (all of an employee's shift rows share one row key). A page
+must call `pins.apply()` after re-rendering its table. Escape is ignored inside inputs, open
+dialogs, and the Rota Editor's role menu (which also stops it from propagating).

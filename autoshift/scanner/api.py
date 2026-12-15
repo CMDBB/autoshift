@@ -195,8 +195,12 @@ def create_scan(
 	mode: str = "1-week",
 	reuse_cached: int | str | bool = 1,
 	window_time_limit: int | str | None = None,
+	staffing_speculations: str | list | None = None,
 ) -> str:
-	"""Create a scan and plan its windows, without solving anything yet."""
+	"""Create a scan and plan its windows, without solving anything yet.
+
+	`staffing_speculations` names the Staffing Speculations every window is solved with.
+	"""
 	scan = frappe.new_doc("Horizon Scan")
 	scan.set("ruleset", ruleset)
 	scan.set("start_date", start_date)
@@ -207,6 +211,10 @@ def create_scan(
 		"window_time_limit",
 		frappe.utils.cint(window_time_limit) or scan_engine.DEFAULT_WINDOW_TIME_LIMIT,
 	)
+	if isinstance(staffing_speculations, str):
+		staffing_speculations = frappe.parse_json(staffing_speculations)
+	for name in staffing_speculations or []:
+		scan.append("staffing_speculations", {"staffing_speculation": name})
 	scan.insert()
 	return scan.name
 

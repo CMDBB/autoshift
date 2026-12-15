@@ -123,6 +123,11 @@ class Slot:
 	#: unchanged whichever `kind` the half-day ends up with. `None` for the ordinary case.
 	#: Never read by the optimizer; drawn here only so `footnotes()` can number it.
 	note: str | None = None
+	#: Not a real person: a `Staffing Speculation` the run scheduled as if employed
+	#: (`optimizer.speculation`). Only ever on a run's slot — nobody hypothetical is on
+	#: the books — and drawn on every sheet, clean or not, since a printed what-if that
+	#: reads as a roster is the one mistake this chart must not make.
+	speculative: bool = False
 
 	@property
 	def match_key(self) -> tuple[str, datetime.date, str]:
@@ -382,6 +387,7 @@ def _recast(slot: Slot, kind: str, changed: str | None = None, virtual: bool | N
 		virtual=slot.virtual if virtual is None else virtual,
 		room_index=slot.room_index,
 		note=slot.note,
+		speculative=slot.speculative,
 	)
 
 

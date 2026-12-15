@@ -201,6 +201,13 @@ class DataPackage:
 	# `rules.barebones_branches`; every other rule goes through `offers_role`, or ignores it.
 	barebones: frozenset[tuple[str, str]] = frozenset()
 
+	# Placeholder employees standing in for a `Staffing Speculation` — hypothetical staff
+	# scheduled as if employed (see `optimizer.speculation`). Every other field treats them
+	# exactly as a real employee; this only says which ids are not Employee records, so
+	# the solver can write their slots against the speculation instead. Sparse — empty on
+	# every run that speculates nobody, so such a run hashes exactly as before.
+	speculative: frozenset[str] = frozenset()
+
 	def suitability(self, employee: str, role: str) -> float:
 		return self.role_suitability.get((employee, role), 1.0)
 
@@ -349,6 +356,7 @@ class DataPackage:
 			"employee_value_multiplier",
 			"employee_synergy",
 			"barebones",
+			"speculative",
 		):
 			if not getattr(self, name):  # idem, for sites where every role is Flexible
 				del payload[name]
@@ -415,6 +423,7 @@ class DataPackage:
 				for (employee_a, employee_b), multiplier in sorted(self.employee_synergy.items())
 			],
 			"barebones": [[discipline, branch] for discipline, branch in sorted(self.barebones)],
+			"speculative": sorted(self.speculative),
 		}
 		return json.dumps(payload)
 
@@ -501,6 +510,7 @@ class DataPackage:
 			},
 			# absent before the flag existed: every branch opened every role of its discipline
 			barebones=frozenset((discipline, branch) for discipline, branch in payload.get("barebones", [])),
+			speculative=frozenset(payload.get("speculative", [])),
 		)
 
 

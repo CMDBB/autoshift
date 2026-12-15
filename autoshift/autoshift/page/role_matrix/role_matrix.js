@@ -78,6 +78,11 @@ function inject_role_matrix_styles() {
 			color: var(--text-muted); visibility: hidden; text-decoration: none;
 		}
 		.role-matrix td.rm-cell:hover .rm-open { visibility: visible; }
+		.role-matrix .rm-head-open {
+			font-size: 0.7em; margin-left: 0.15rem; color: var(--text-muted); text-decoration: none;
+			visibility: hidden;
+		}
+		.role-matrix th.rm-role-head:hover .rm-head-open { visibility: visible; }
 		.role-matrix .rm-legend { margin: 0.5rem 0; display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; }
 		.role-matrix .rm-legend span { padding: 0.05rem 0.45rem; border-radius: var(--border-radius); }
 		.role-matrix .rm-transcript { margin-top: 1rem; border-top: 1px solid var(--border-color); padding-top: 0.75rem; }
@@ -124,6 +129,9 @@ autoshift.RoleMatrix = class RoleMatrix {
 		this.page.set_primary_action(__("Apply Changes"), () => this.apply());
 		this.page.set_secondary_action(__("Discard Changes"), () => this.discard());
 		this.page.add_inner_button(__("Reload"), () => this.refresh());
+		frappe.require("/assets/autoshift/js/pin_highlight.js", () => {
+			this.pins = autoshift.pin_highlight.attach(this.$body, { page: this.page });
+		});
 		$(window).on("beforeunload.role_matrix", () => (this.staged.size ? true : undefined));
 		this.load_disciplines();
 	}
@@ -280,11 +288,13 @@ autoshift.RoleMatrix = class RoleMatrix {
 					const title = r.binding
 						? __("{0} — assignments are binding", [r.role])
 						: r.role;
-					return `<th class="rm-role-head${r.binding ? " rm-binding" : ""}" title="${esc(
-						title
-					)}"><a href="/app/scheduling-role/${encodeURIComponent(
+					return `<th class="rm-role-head${
+						r.binding ? " rm-binding" : ""
+					}" data-hl-col="${esc(r.role)}" title="${esc(title)}">${esc(
+						abbreviate(r.role)
+					)}<a class="rm-head-open" href="/app/scheduling-role/${encodeURIComponent(
 						r.role
-					)}" target="_blank" class="text-muted">${esc(abbreviate(r.role))}</a></th>`;
+					)}" target="_blank" title="${esc(__("Open Scheduling Role"))}">↗</a></th>`;
 				})
 				.join("") + "</tr>";
 
@@ -292,10 +302,12 @@ autoshift.RoleMatrix = class RoleMatrix {
 			.map((emp) => {
 				const cells = roles.map((r) => this.cell_html(emp, r)).join("");
 				return (
-					`<tr data-employee="${esc(emp.employee)}" data-search="${esc(
+					`<tr data-employee="${esc(emp.employee)}" data-hl-row="${esc(
+						emp.employee
+					)}" data-search="${esc(
 						`${emp.employee} ${emp.employee_name} ${emp.initials}`.toLowerCase()
 					)}">` +
-					`<td class="rm-emp-col" title="${esc(emp.employee)}">${esc(
+					`<td class="rm-emp-col" data-hl-row-handle title="${esc(emp.employee)}">${esc(
 						emp.employee_name || emp.employee
 					)}<span class="rm-initials">${esc(emp.initials)}</span></td>` +
 					`<td class="rm-settings-col">${this.settings_chip(emp)}</td>` +
@@ -312,6 +324,7 @@ autoshift.RoleMatrix = class RoleMatrix {
 		}
 		$grid.find("td.rm-cell").each((_, td) => this.paint($(td)));
 		this.apply_search();
+		if (this.pins) this.pins.apply();
 	}
 
 	cell_html(emp, role) {
@@ -326,7 +339,7 @@ autoshift.RoleMatrix = class RoleMatrix {
 			  )}" tabindex="-1">↗</a>`
 			: "";
 		return (
-			`<td class="rm-cell" data-key="${esc(key)}">` +
+			`<td class="rm-cell" data-key="${esc(key)}" data-hl-col="${esc(role.role)}">` +
 			`<input class="rm-input" type="text" inputmode="decimal" autocomplete="off"${readonly} ` +
 			`data-key="${esc(key)}">${open}</td>`
 		);

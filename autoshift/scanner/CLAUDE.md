@@ -144,5 +144,10 @@ in an IIFE, unlike the other scripts here, because `make_picker` / `build_filter
 - **A scan carries no leave speculations.** Its runs are created bare, so a scan reports the
   horizon as the books and the approved leave have it. Speculating a pending leave is still a
   single-run question.
+- **It does carry speculated staff** (`staffing_speculations`, copied onto every window run),
+  because "what if MD1 started in March" is a horizon question. Changing the selection resets
+  every window to `Pending`; editing a selected Staffing Speculation does **not** — re-run the
+  scan, and `reuse_cached` re-solves only the windows the edit touched (a week before they
+  start hashes exactly as it would without them).
 - `bench scan-horizon` runs `sweep` in the foreground — the same function the queue runs, so
   a `Ctrl-C` leaves exactly what a killed worker would.

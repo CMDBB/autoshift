@@ -668,6 +668,13 @@ frappe.provide("autoshift.horizon_calendar");
 					default: frappe.datetime.add_months(frappe.datetime.get_today(), 3),
 					reqd: 1,
 				},
+				{
+					fieldname: "staffing_speculations",
+					fieldtype: "Table MultiSelect",
+					options: "Staffing Speculation Selection",
+					label: __("Speculated Staff"),
+					description: __("Hypothetical staff every window is solved with."),
+				},
 				{ fieldtype: "Column Break" },
 				{
 					fieldname: "mode",
@@ -701,7 +708,12 @@ frappe.provide("autoshift.horizon_calendar");
 				frappe
 					.call({
 						method: "autoshift.scanner.api.create_scan",
-						args: values,
+						args: {
+							...values,
+							staffing_speculations: (values.staffing_speculations || []).map(
+								(row) => row.staffing_speculation
+							),
+						},
 						freeze: true,
 					})
 					.then((response) => {

@@ -4,6 +4,7 @@
 import frappe
 from frappe.model.document import Document
 
+from autoshift.autoshift.doctype.staffing_speculation import staffing_speculation
 from autoshift.scanner import horizon
 from autoshift.scanner import scan as scan_engine
 
@@ -29,6 +30,12 @@ class HorizonScan(Document):
 		# short first week nobody asked for.
 		self.start_date = horizon.monday_of(frappe.utils.getdate(self.start_date))  # ty:ignore[unresolved-attribute]
 		scan_engine.plan(self)
+		before = self.get_doc_before_save()
+		if before is not None and staffing_speculation.selected(before) != staffing_speculation.selected(
+			self
+		):
+			# Every window was solved without (or with other) speculated staff.
+			scan_engine.reset_windows(self)
 		if self.has_value_changed("ruleset") and scan_engine.coverage_rule_gap(self.ruleset):  # ty:ignore[unresolved-attribute]
 			# Said once, here, rather than fifty-two times inside the sweep.
 			frappe.msgprint(

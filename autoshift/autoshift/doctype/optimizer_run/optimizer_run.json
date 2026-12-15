@@ -18,6 +18,7 @@
   "hash",
   "section_break_leaves",
   "leaves_speculations",
+  "staffing_speculations",
   "section_break_solution",
   "solution_table",
   "section_break_coverage",
@@ -103,6 +104,14 @@
    "fieldtype": "Table",
    "label": "Pending Leaves to Treat as Approved",
    "options": "Leave Speculation"
+  },
+  {
+   "description": "Hypothetical staff to schedule as if they were employed: each one's roles, FTE and rota, from its Staffing Speculation. A run with any cannot be committed.",
+   "fieldname": "staffing_speculations",
+   "fieldtype": "Table MultiSelect",
+   "label": "Speculated Staff",
+   "options": "Staffing Speculation Selection",
+   "read_only_depends_on": "eval:doc.status!='Draft'"
   },
   {
    "fieldname": "section_break_solution",

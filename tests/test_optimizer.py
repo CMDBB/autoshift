@@ -11,6 +11,8 @@ import dataclasses
 import datetime
 import itertools
 import json
+import re
+import traceback
 from typing import Any
 from unittest import mock
 
@@ -30,6 +32,7 @@ from autoshift.optimizer.rules import (
 	LEVEL_EMPLOYEE,
 	STANDARD_RULES,
 	BuiltinRule,
+	RuleError,
 	leave_blocklist,
 	objective_shares,
 	objective_tree,
@@ -862,6 +865,55 @@ def test_room_load_requires_room_coverage():
 def test_custom_code_without_apply_raises():
 	with pytest.raises(ValueError, match="apply"):
 		build(pkg(rules=(("Broken Rule", "", "x = 1\n", 1.0),)))
+
+
+def _crashing_rule(body: str) -> str:
+	return "def apply(ctx):\n    lookup = {}\n" + body
+
+
+def test_crashing_custom_rule_is_named_with_its_line():
+	"""A KeyError's text is the bare key: the error must say which rule, and which line."""
+	rules = (
+		*builtin_specs("one_shift_per_day"),
+		("Fine Rule", "", "def apply(ctx): pass", 1.0),
+		("Broken Rule", "", _crashing_rule("    return lookup['E1']\n"), 1.0),
+	)
+	with pytest.raises(RuleError) as caught:
+		build(pkg(rules=rules))
+	error = caught.value
+	assert error.rule == "Broken Rule"
+	assert "Custom Code" in str(error)
+	assert "KeyError: 'E1'" in str(error)
+	assert "line 3" in str(error) and "return lookup['E1']" in str(error)
+	assert "'E1' is a scheduled employee" in str(error)
+	# the build log up to the crash comes with it, ending on the rule that crashed
+	assert "== one_shift_per_day" in error.logs and "== Fine Rule" in error.logs
+	assert error.logs.rstrip().splitlines()[-1].strip() in str(error)
+	assert "FAILED" in error.logs.split("== Broken Rule")[1]
+	# the source line also reaches an ordinary traceback, e.g. Frappe's Error Log
+	formatted = "".join(traceback.format_exception(error.__cause__))
+	assert "return lookup['E1']" in formatted
+
+
+def test_crash_outside_the_rule_names_both_the_rule_line_and_the_raising_line():
+	code = "import json\n\ndef apply(ctx):\n    json.loads('{')\n"
+	with pytest.raises(RuleError) as caught:
+		build(pkg(rules=(("Parsing Rule", "", code, 1.0),)))
+	text = str(caught.value)
+	assert "in the rule, line 4 (apply): json.loads('{')" in text
+	assert "raised at " in text and "json" in text.split("raised at ")[1]
+
+
+def test_crash_on_a_speculated_key_says_so():
+	rules = (("Spec Rule", "", _crashing_rule("    return lookup['E2']\n"), 1.0),)
+	with pytest.raises(RuleError, match="speculated person"):
+		build(pkg(rules=rules, speculative=frozenset({"E2"})))
+
+
+def test_build_log_reports_each_rule():
+	_prob, _x, _ar, logs, _ctx = build(pkg(rules=builtin_specs("one_shift_per_day")))
+	assert "== one_shift_per_day [one_shift_per_day] weight=1.0" in logs
+	assert re.search(r"ok \d+\.\d+s \+\d+ constraints \+\d+ variables \+0 objective terms", logs)
 
 
 def test_rules_hash_is_order_free_and_weight_normalised():

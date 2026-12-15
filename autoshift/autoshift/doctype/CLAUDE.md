@@ -45,6 +45,19 @@ purpose** — an empty slot is the thing a planner needs to see. Pre-table runs 
 **Leave Speculation** — child of Optimizer Run; treats a *pending* leave as approved, for
 feasibility analysis only.
 
+**Staffing Speculation** (+ children **… Role**, **… Pattern**) — a hypothetical person
+("what if we hired MD1 from March"), named by `speculation_name`, which is also the
+placeholder employee id the optimizer schedules them under (save refuses a name a real
+Employee has). Company (whose calendar they work to), FTE, start/end date (their `Tenure`),
+roles (the Employee Scheduling Role fields that matter to a solve) and rota patterns: a
+`Shift Schedule` + `Shift Location` + role per row, with the SSA's own anchor/until fields,
+since a real `Shift Schedule Assignment` needs an Employee. No collateral duties on a pattern
+(a child table cannot nest one). Selected through **Staffing Speculation Selection**, a
+Table MultiSelect on both Optimizer Run and Horizon Scan. See `optimizer/CLAUDE.md`.
+
+**`Optimizer Run Slot.employee` is blank on a speculated person's row**, which names its
+`staffing_speculation` instead — read a slot's person through `speculation.slot_person`.
+
 ---
 
 ## The scan
@@ -53,7 +66,9 @@ feasibility analysis only.
 (`mode`, default `1-week`), with one **Horizon Scan Window** row per window. Saving re-plans
 the rows (`scanner.scan.plan`), keeping every window the new horizon still contains — so
 pushing `end_date` out by a month costs only that month. `Draft → Scanning → Paused/Complete`;
-`Stop` sets `cancel_requested`, which the sweep reads *between* windows. `reuse_cached` (on)
+`Stop` sets `cancel_requested`, which the sweep reads *between* windows. Its
+`staffing_speculations` are copied onto every window run; changing them sends every window
+back to `Pending` (`scan.reset_windows`). `reuse_cached` (on)
 links an earlier run with the same `input_hash` instead of solving again; `window_time_limit`
 is what one window may spend before the sweep leaves it `Timed Out` and moves on.
 
