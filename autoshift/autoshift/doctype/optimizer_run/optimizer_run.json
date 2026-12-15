@@ -8,8 +8,9 @@
  "field_order": [
   "mode",
   "date",
-  "disregard_assignments",
   "ruleset",
+  "ruleset_snapshot",
+  "origin_ruleset",
   "status",
   "column_break_1",
   "objective_value",
@@ -17,10 +18,14 @@
   "hash",
   "section_break_leaves",
   "leaves_speculations",
+  "staffing_speculations",
   "section_break_solution",
   "solution_table",
+  "section_break_coverage",
+  "coverage_table",
   "section_break_log",
   "solver_log",
+  "objective_breakdown",
   "schedule_tab",
   "schedule_view_html"
  ],
@@ -42,20 +47,33 @@
    "reqd": 1
   },
   {
-   "default": "Use",
-   "fieldname": "disregard_assignments",
-   "fieldtype": "Select",
-   "label": "Existing Shift Assignments",
-   "options": "Use\nIgnore\nWeigh"
-  },
-  {
    "default": "Standard Ruleset",
-   "description": "The Optimization Ruleset whose rules constrain this run.",
+   "description": "While Draft, the Optimization Ruleset this run will solve with. Once solved, the named ruleset that still holds exactly the rules of its Ruleset Snapshot; empty when none does (the run is headless).",
    "fieldname": "ruleset",
    "fieldtype": "Link",
    "label": "Optimization Ruleset",
    "options": "Optimization Ruleset",
-   "reqd": 1
+   "mandatory_depends_on": "eval:doc.status=='Draft' && !doc.ruleset_snapshot",
+   "read_only_depends_on": "eval:doc.status!='Draft'"
+  },
+  {
+   "description": "The exact rules this run was solved with, frozen when its result was saved. Shared by every run solved with the same rules.",
+   "fieldname": "ruleset_snapshot",
+   "fieldtype": "Link",
+   "label": "Ruleset Snapshot",
+   "options": "Optimization Ruleset Snapshot",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "description": "The ruleset this run was solved from. Plain text: the ruleset may since have changed or been deleted.",
+   "fieldname": "origin_ruleset",
+   "fieldtype": "Data",
+   "label": "Solved With",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:doc.ruleset_snapshot"
   },
   {
    "default": "Draft",
@@ -88,6 +106,14 @@
    "options": "Leave Speculation"
   },
   {
+   "description": "Hypothetical staff to schedule as if they were employed: each one's roles, FTE and rota, from its Staffing Speculation. A run with any cannot be committed.",
+   "fieldname": "staffing_speculations",
+   "fieldtype": "Table MultiSelect",
+   "label": "Speculated Staff",
+   "options": "Staffing Speculation Selection",
+   "read_only_depends_on": "eval:doc.status!='Draft'"
+  },
+  {
    "fieldname": "section_break_solution",
    "fieldtype": "Section Break",
    "label": "Solution"
@@ -97,6 +123,20 @@
    "fieldtype": "Table",
    "label": "Assigned Slots",
    "options": "Optimizer Run Slot",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "section_break_coverage",
+   "fieldtype": "Section Break",
+   "label": "Room Coverage"
+  },
+  {
+   "description": "The solver's active_rooms result: staffed vs. configured rooms per (discipline, branch, date, shift) slot.",
+   "fieldname": "coverage_table",
+   "fieldtype": "Table",
+   "label": "Room Coverage",
+   "options": "Optimizer Run Coverage",
    "read_only": 1
   },
   {
@@ -111,13 +151,21 @@
    "read_only": 1
   },
   {
+   "description": "Each rule's share of the solved objective value, and where in the schedule that share was earned, as a JSON drill-down tree (see optimizer/rules.py: objective_tree). Constraint rules contribute nothing and are absent.",
+   "fieldname": "objective_breakdown",
+   "fieldtype": "Code",
+   "label": "Objective Breakdown",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
    "default": "Manual",
-   "description": "Was this run created manually, copied from another run, or was it created automatically by another tool (dynamic auto-calendar)",
+   "description": "Was this run created manually, copied from another run, created automatically by another tool (dynamic auto-calendar), or by one window of a Horizon Scan",
    "fieldname": "type",
    "fieldtype": "Select",
    "hidden": 1,
    "label": "Type",
-   "options": "Manual\nCopy\nAutomatic\nTest",
+   "options": "Manual\nCopy\nAutomatic\nScan\nTest",
    "read_only": 1,
    "set_only_once": 1
   },
@@ -139,7 +187,7 @@
   }
  ],
  "links": [],
- "modified": "2026-07-06 00:00:00.000000",
+ "modified": "2026-12-14 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Autoshift",
  "name": "Optimizer Run",

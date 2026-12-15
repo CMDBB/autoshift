@@ -12,9 +12,13 @@ def commit(run_name: str) -> None:
 
 	if run.status != "Approved":  # pyright: ignore[reportAttributeAccessIssue]
 		frappe.throw(frappe._("Only Approved runs can be committed."))
+	if run.get("staffing_speculations"):
+		# Its schedule is built around somebody who does not exist: every real person's
+		# week in it assumes their shifts are covered.
+		frappe.throw(frappe._("A run that schedules speculated staff is a what-if and cannot be committed."))
 
 	# `committed_assignments` was removed from Optimizer Run while the run -> Shift
-	# Assignment link-back mechanism is redesigned (see CLAUDE.md "To be implemented").
+	# Assignment link-back mechanism is redesigned (see CLAUDE.md, "Not built yet").
 	# Fail before creating/submitting anything so a commit attempt can't leave behind
 	# real Shift Assignments with no way to trace them back to this run.
 	frappe.throw(

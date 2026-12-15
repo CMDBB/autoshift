@@ -1,0 +1,67 @@
+{
+ "actions": [],
+ "creation": "2026-12-14 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "shift_schedule",
+  "shift_location",
+  "scheduling_role",
+  "create_shifts_after",
+  "create_shifts_until"
+ ],
+ "fields": [
+  {
+   "fieldname": "shift_schedule",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Shift Schedule",
+   "options": "Shift Schedule",
+   "reqd": 1
+  },
+  {
+   "description": "Its Branch is where these shifts are worked.",
+   "fieldname": "shift_location",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Shift Location",
+   "options": "Shift Location",
+   "reqd": 1
+  },
+  {
+   "description": "The role these shifts are worked in. Must be one of this speculation's roles.",
+   "fieldname": "scheduling_role",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Scheduling Role",
+   "options": "Scheduling Role",
+   "reqd": 1
+  },
+  {
+   "description": "Phase anchor, as Shift Schedule Assignment's Create Shifts After: the pattern counts its cycle from the week after it. Blank means the day before the speculation's Start Date.",
+   "fieldname": "create_shifts_after",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Create Shifts After"
+  },
+  {
+   "description": "Blank means the pattern runs until the speculation's End Date, or indefinitely.",
+   "fieldname": "create_shifts_until",
+   "fieldtype": "Date",
+   "label": "Create Shifts Until"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-14 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Autoshift",
+ "name": "Staffing Speculation Pattern",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

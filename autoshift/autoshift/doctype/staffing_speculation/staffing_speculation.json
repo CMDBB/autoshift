@@ -1,0 +1,135 @@
+{
+ "actions": [],
+ "autoname": "field:speculation_name",
+ "creation": "2026-12-14 00:00:00.000000",
+ "doctype": "DocType",
+ "document_type": "Document",
+ "editable_grid": 0,
+ "engine": "InnoDB",
+ "field_order": [
+  "speculation_name",
+  "company",
+  "fte",
+  "column_break_1",
+  "from_date",
+  "to_date",
+  "notes",
+  "section_break_roles",
+  "roles",
+  "section_break_patterns",
+  "patterns"
+ ],
+ "fields": [
+  {
+   "description": "What the hypothetical person is called on every chart and report, e.g. MD1. Also the placeholder id the optimizer schedules them under, so it must not be the name of a real Employee.",
+   "fieldname": "speculation_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Speculation Name",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "description": "Whose calendar (weekly offs and dated holidays) the hypothetical person works to.",
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "default": "100",
+   "fieldname": "fte",
+   "fieldtype": "Float",
+   "label": "FTE %",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "The first day they would work, as Employee's Date of Joining.",
+   "fieldname": "from_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Start Date",
+   "reqd": 1
+  },
+  {
+   "description": "Blank means indefinitely, as Employee's Relieving Date.",
+   "fieldname": "to_date",
+   "fieldtype": "Date",
+   "label": "End Date"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "section_break_roles",
+   "fieldtype": "Section Break",
+   "label": "Scheduling Roles"
+  },
+  {
+   "fieldname": "roles",
+   "fieldtype": "Table",
+   "label": "Roles",
+   "options": "Staffing Speculation Role",
+   "reqd": 1
+  },
+  {
+   "description": "The settled rota they would work. Every pattern binds them the way a binding role binds a real employee, at whatever strength the ruleset's role-binding rule chose; they are available on pattern days only.",
+   "fieldname": "section_break_patterns",
+   "fieldtype": "Section Break",
+   "label": "Rota"
+  },
+  {
+   "fieldname": "patterns",
+   "fieldtype": "Table",
+   "label": "Patterns",
+   "options": "Staffing Speculation Pattern",
+   "reqd": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-14 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Autoshift",
+ "name": "Staffing Speculation",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "speculation_name",
+ "track_changes": 1
+}

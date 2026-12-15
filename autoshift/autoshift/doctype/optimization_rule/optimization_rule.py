@@ -21,6 +21,19 @@ class OptimizationRule(Document):
 			self._validate_custom_code()
 		self.implemented = 1 if self.is_implemented() else 0
 
+	def on_update(self):
+		"""A ruleset's hash covers its rules' code: editing that here changes the hash of every
+		ruleset holding the rule, without either ruleset being saved."""
+		if any(
+			self.has_value_changed(field)
+			for field in ("implementation_type", "builtin_key", "implementation_code")
+		):
+			from autoshift.autoshift.doctype.optimization_ruleset_snapshot import (
+				optimization_ruleset_snapshot as snapshots,
+			)
+
+			snapshots.refresh_ruleset_hashes(snapshots.rulesets_using(self.name))
+
 	def validate_higher_perm_levels(self):
 		# The framework resets permlevel>0 fields *silently*, and it does so before
 		# validate() runs (see Document.save/insert) — so this override is the only
@@ -152,3 +165,18 @@ def get_code_completions() -> list[dict]:
 	from autoshift.optimizer.editor_support import completion_items
 
 	return completion_items()
+
+
+@frappe.whitelist()
+def reload_builtin_rules() -> None:
+	"""Re-sync Optimization Rule documents from the current `rules.BUILTIN_RULES` registry —
+	the list view's "Reload Built-in Rules" menu action (see optimization_rule_list.js).
+
+	`hooks.py`'s `after_migrate` already runs this on every `bench migrate`; this is for
+	picking up a rules.py change immediately while developing, without a full migrate.
+	Developer-only, the same gate as implementing a rule at all.
+	"""
+	frappe.only_for(DEVELOPER_ROLE)
+	from autoshift.patches.create_standard_optimization_rules import execute
+
+	execute()
